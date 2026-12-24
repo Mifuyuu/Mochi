@@ -1,0 +1,37 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type Account = { id: number; email: string };
+export type Folder = "inbox" | "starred" | "sent";
+export type Message = {
+  id: string;
+  /** As in the message, such as `Mali <mali@example.com>`. */
+  from: string;
+  to: string;
+  subject: string;
+  preview: string;
+  /** Seconds since 1970. */
+  received: number;
+  unread: boolean;
+};
+export type Page = { messages: Message[]; next: string | null };
+export type Picture = { cid: string; name: string; part: string | null; data: string | null };
+/** Comes from anyone: never put `text` in the page before `safeHtml`. */
+export type Body = { html: boolean; text: string; pictures: Picture[] };
+/** What every command fails with. */
+export type Problem = { signedOut: boolean; message: string };
+
+export const accounts = () => invoke<Account[]>("accounts");
+export const saved = (account: number, folder: Folder) =>
+  invoke<Message[]>("saved", { account, folder });
+export const page = (account: number, folder: Folder, next: string | null) =>
+  invoke<Page>("page", { account, folder, next });
+export const body = (account: number, id: string) => invoke<Body>("body", { account, id });
+export const markRead = (account: number, id: string) => invoke("mark_read", { account, id });
+export const attachment = (account: number, id: string, part: string) =>
+  invoke<ArrayBuffer>("attachment", { account, id, part });
+export const webPicture = (address: string) => invoke<ArrayBuffer>("web_picture", { address });
+export const signIn = (email: string | null) => invoke<number>("sign_in", { email });
+export const cancelSignIn = () => invoke("cancel_sign_in");
+export const remove = (account: number) => invoke("remove", { account });
+export const openLink = (address: string) => invoke("open_link", { address });
+export const setTheme = (dark: boolean) => invoke("set_theme", { dark });

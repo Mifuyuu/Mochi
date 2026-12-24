@@ -1,0 +1,351 @@
+//! The Gmail API. <https://developers.google.com/workspace/gmail/api/reference/rest>
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+use ureq::{Agent, http::Response};
+use url::form_urlencoded::Serializer;
+
+use crate::auth::{self, Client};
+#[cfg(not(test))]
+use crate::credentials;
+use crate::email;
+use crate::mail::{Body, Error, Folder, Message, MessageId, Page};
+use crate::service::Server;
+#[cfg(test)]
+use tests::credentials;
+
+/// Reading the details of a message costs 20 of the 6,000 units a user has per minute.
+const PAGE_SIZE: usize = 50;
+const CONNECTIONS: usize = 8;
+const RETRIES: u32 = 3;
+const MAX_ANSWER: u64 = 64 * 1024 * 1024;
+
+struct Addresses {
+    consent: String,
+    token: String,
+    revoke: String,
+    mail: String,
+}
+
+pub struct Gmail {
+    client_file: PathBuf,
+    agent: Agent,
+    addresses: Addresses,
+    open_browser: fn(&str) -> Result<(), String>,
+    /// The wait before the first retry. It doubles each time.
+    pause: Duration,
+    /// Access tokens by email address, with when they expire. Kept in memory only.
+    access: Mutex<HashMap<String, (String, Instant)>>,
+}
+
+/// The TLS of the system, which trusts what the browser trusts.
+pub fn tls() -> TlsConfig {
+    TlsConfig::builder()
+        .provider(TlsProvider::NativeTls)
+        .root_certs(RootCerts::PlatformVerifier)
+        .build()
+}
+
+impl Gmail {
+    pub fn new(client_file: PathBuf) -> Gmail {
+        let agent = Agent::config_builder()
+            .tls_config(tls())
+            .timeout_global(Some(Duration::from_secs(30)))
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .max_idle_connections_per_host(CONNECTIONS)
+            .build();
+        Gmail {
+            client_file,
+            agent: agent.into(),
+            addresses: Addresses {
+                consent: "https://accounts.google.com/o/oauth2/v2/auth".into(),
+                token: "https://oauth2.googleapis.com/token".into(),
+                revoke: "https://oauth2.googleapis.com/revoke".into(),
+                mail: "https://gmail.googleapis.com/gmail/v1/users/me".into(),
+            },
+            open_browser: auth::open_browser,
+            pause: Duration::from_secs(1),
+            access: Mutex::default(),
+        }
+    }
+
+    /// Asks for tokens, with the id and secret of the app added to `fields`.
+    fn tokens(&self, client: &Client, fields: &[(&str, &str)]) -> Result<Value, Error> {
+        let app = [
+            ("client_id", client.id.as_str()),
+            ("client_secret", client.secret.as_str()),
+        ];
+        let form = app.iter().chain(fields).copied();
+        let answer = self.agent.post(&self.addresses.token).send_form(form);
+        let (status, answer) = read(answer)?;
+        if status == 200 {
+            return Ok(answer);
+        }
+        if answer["error"] == "invalid_grant" {
+            return Err(Error::SignedOut);
+        }
+        let reason = answer["error_description"].as_str();
+        let reason = reason.or(answer["error"].as_str()).unwrap_or("no reason");
+        Err(Error::Failed(format!(
+            "Google refused the sign-in ({status}): {reason}"
+        )))
+    }
+
+    /// A token other than `rejected`, which Gmail did not accept.
+    fn access_token(&self, email: &str, rejected: Option<&str>) -> Result<String, Error> {
+        // Held while asking for a token, so that only one of several requests does.
+        let mut access = self.access.lock().unwrap();
+        if let Some((token, expires)) = access.get(email)
+            && *expires > Instant::now()
+            && Some(token.as_str()) != rejected
+        {
+            return Ok(token.clone());
+        }
+        let refresh = credentials::load(email)?.ok_or(Error::SignedOut)?;
+        let client = Client::load(&self.client_file)?;
+        let fields = [("grant_type", "refresh_token"), ("refresh_token", &refresh)];
+        let token = access_token(&self.tokens(&client, &fields)?)?;
+        access.insert(email.into(), token.clone());
+        Ok(token.0)
+    }
+
+    /// Asks Gmail for `path`, or posts `body` to it.
+    fn call(&self, email: &str, path: &str, body: Option<&Value>) -> Result<Value, Error> {
+        let mut rejected: Option<String> = None;
+        let mut retries = 0;
+        loop {
+            let token = self.access_token(email, rejected.as_deref())?;
+            let (status, answer) = read(self.send(&token, path, body))?;
+            match status {
+                200..300 => return Ok(answer),
+                401 if rejected.is_none() => {
+                    rejected = Some(token);
+                    continue;
+                }
+                401 => return Err(Error::SignedOut),
+                404 => return Err(Error::NoMessage),
+                _ => {}
+            }
+            let reason = answer["error"]["errors"][0]["reason"].as_str();
+            let limited = matches!(reason, Some("rateLimitExceeded" | "userRateLimitExceeded"));
+            let passing = matches!(status, 429 | 500 | 502 | 503 | 504) || limited;
+            if passing && retries < RETRIES {
+                std::thread::sleep(self.pause * 2u32.pow(retries));
+                retries += 1;
+                continue;
+            }
+            return Err(Error::Failed(if limited || status == 429 {
+                "Gmail is receiving too many requests. Wait a minute and try again.".into()
+            } else {
+                let reason = answer["error"]["message"].as_str();
+                format!("Gmail answered {status}: {}", reason.unwrap_or("no reason"))
+            }));
+        }
+    }
+
+    fn send(
+        &self,
+        token: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Response<ureq::Body>, ureq::Error> {
+        let url = format!("{}/{path}", self.addresses.mail);
+        let token = format!("Bearer {token}");
+        match body {
+            None => self.agent.get(url).header("Authorization", token).call(),
+            Some(body) => {
+                let request = self.agent.post(url).header("Authorization", token);
+                request.send_json(body)
+            }
+        }
+    }
+
+    /// The details of the messages with these ids, several at a time. Leaves out those deleted
+    /// in the meantime.
+    fn details(&self, email: &str, ids: &[&str]) -> Result<Vec<Message>, Error> {
+        let next = AtomicUsize::new(0);
+        let work = || {
+            let mut messages = Vec::new();
+            while let Some(id) = ids.get(next.fetch_add(1, Ordering::Relaxed)) {
+                let path = format!(
+                    "messages/{id}?format=metadata&metadataHeaders=From&metadataHeaders=To\
+                     &metadataHeaders=Subject"
+                );
+                match self.call(email, &path, None) {
+                    Ok(answer) => messages.push(message(&answer)),
+                    Err(Error::NoMessage) => {}
+                    Err(error) => {
+                        // The others need not go on.
+                        next.store(ids.len(), Ordering::Relaxed);
+                        return Err(error);
+                    }
+                }
+            }
+            Ok(messages)
+        };
+        let mut messages = Vec::with_capacity(ids.len());
+        std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..CONNECTIONS.min(ids.len()))
+                .map(|_| scope.spawn(work))
+                .collect();
+            for thread in threads {
+                messages.extend(thread.join().unwrap()?);
+            }
+            Ok::<_, Error>(())
+        })?;
+        messages.sort_by(|a, b| (b.received, &b.id).cmp(&(a.received, &a.id)));
+        Ok(messages)
+    }
+}
+
+impl Server for Gmail {
+    fn page(&self, email: &str, folder: Folder, page: Option<&str>) -> Result<Page, Error> {
+        let mut query = Serializer::new(String::new());
+        query
+            .append_pair("labelIds", folder.label())
+            .append_pair("maxResults", &PAGE_SIZE.to_string());
+        if let Some(page) = page {
+            query.append_pair("pageToken", page);
+        }
+        let list = self.call(email, &format!("messages?{}", query.finish()), None)?;
+        let ids = list["messages"].as_array().into_iter().flatten();
+        let ids: Vec<&str> = ids.filter_map(|m| m["id"].as_str()).collect();
+        Ok(Page {
+            messages: self.details(email, &ids)?,
+            next: list["nextPageToken"].as_str().map(String::from),
+        })
+    }
+
+    fn body(&self, email: &str, id: &MessageId) -> Result<Body, Error> {
+        let message = self.call(email, &format!("messages/{id}?format=full"), None)?;
+        email::read(&message["payload"], &|part| {
+            self.attachment(email, id, part)
+        })
+    }
+
+    fn attachment(&self, email: &str, id: &MessageId, part: &str) -> Result<Vec<u8>, Error> {
+        let path = format!("messages/{id}/attachments/{part}");
+        let answer = self.call(email, &path, None)?;
+        email::bytes(answer["data"].as_str().unwrap_or_default())
+    }
+
+    fn mark_read(&self, email: &str, id: &MessageId) -> Result<(), Error> {
+        let change = json!({"removeLabelIds": ["UNREAD"]});
+        self.call(email, &format!("messages/{id}/modify"), Some(&change))?;
+        Ok(())
+    }
+
+    fn sign_in(&self, email: Option<&str>, cancelled: &AtomicBool) -> Result<String, Error> {
+        let client = Client::load(&self.client_file)?;
+        let page = &self.addresses.consent;
+        let grant = auth::ask(page, &client, email, self.open_browser, cancelled)?;
+        let fields = [
+            ("grant_type", "authorization_code"),
+            ("code", &grant.code),
+            ("code_verifier", &grant.verifier),
+            ("redirect_uri", &grant.redirect),
+        ];
+        let answer = self.tokens(&client, &fields)?;
+        let granted = answer["scope"].as_str().unwrap_or_default();
+        if !granted.split(' ').any(|scope| scope == auth::SCOPE) {
+            return Err(Error::Failed(
+                "Mochi was not given access to Gmail. Try again and allow it.".into(),
+            ));
+        }
+        let access = access_token(&answer)?;
+        let refresh = answer["refresh_token"].as_str().ok_or_else(unexpected)?;
+        let (status, profile) = read(self.send(&access.0, "profile", None))?;
+        let Some(email) = profile["emailAddress"].as_str() else {
+            let reason = profile["error"]["message"].as_str();
+            let reason = reason.unwrap_or("no reason");
+            return Err(Error::Failed(format!("Gmail answered {status}: {reason}")));
+        };
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(Error::Failed("Sign-in was cancelled.".into()));
+        }
+        credentials::save(email, refresh)?;
+        self.access.lock().unwrap().insert(email.into(), access);
+        Ok(email.into())
+    }
+
+    fn sign_out(&self, email: &str) -> Result<(), Error> {
+        let refresh = credentials::load(email)?;
+        credentials::delete(email)?;
+        self.access.lock().unwrap().remove(email);
+        // The account is gone from here even if Google cannot be told.
+        if let Some(refresh) = refresh {
+            let answer = self.agent.post(&self.addresses.revoke);
+            if answer.send_form([("token", refresh)]).is_err() {
+                eprintln!("could not tell Google that an account was removed");
+            }
+        }
+        Ok(())
+    }
+}
+
+fn message(answer: &Value) -> Message {
+    let header = |name| email::header(&answer["payload"], name).to_string();
+    let subject = header("Subject");
+    let labels = answer["labelIds"].as_array();
+    let received = answer["internalDate"].as_str().unwrap_or_default();
+    Message {
+        id: answer["id"].as_str().unwrap_or_default().into(),
+        from: header("From"),
+        to: header("To"),
+        subject: if subject.trim().is_empty() {
+            "(no subject)".into()
+        } else {
+            subject
+        },
+        preview: unescape(answer["snippet"].as_str().unwrap_or_default()),
+        received: received.parse::<i64>().unwrap_or_default() / 1000,
+        unread: labels.is_some_and(|labels| labels.iter().any(|l| l == "UNREAD")),
+    }
+}
+
+/// Gmail escapes the preview as HTML.
+fn unescape(text: &str) -> String {
+    let text = text.replace("&lt;", "<").replace("&gt;", ">");
+    let text = text.replace("&quot;", "\"").replace("&#39;", "'");
+    text.replace("&amp;", "&")
+}
+
+/// The token in an answer, with when to stop using it: a minute early.
+fn access_token(answer: &Value) -> Result<(String, Instant), Error> {
+    let token = answer["access_token"].as_str().ok_or_else(unexpected)?;
+    let seconds = answer["expires_in"].as_u64().unwrap_or_default();
+    let expires = Instant::now() + Duration::from_secs(seconds.min(86400).saturating_sub(60));
+    Ok((token.into(), expires))
+}
+
+fn read(answer: Result<Response<ureq::Body>, ureq::Error>) -> Result<(u16, Value), Error> {
+    let unreachable = |e| {
+        Error::Failed(format!(
+            "Could not reach Google. Check your connection. ({e})"
+        ))
+    };
+    let mut answer = answer.map_err(unreachable)?;
+    let body = answer.body_mut().with_config().limit(MAX_ANSWER);
+    let body = body.read_to_vec().map_err(unreachable)?;
+    let status = answer.status().as_u16();
+    match serde_json::from_slice(&body) {
+        Ok(body) => Ok((status, body)),
+        Err(_) if status == 200 => Err(unexpected()),
+        // Some errors are web pages.
+        Err(_) => Ok((status, Value::Null)),
+    }
+}
+
+fn unexpected() -> Error {
+    Error::Failed("Google gave an answer that Mochi does not understand.".into())
+}
+
+#[cfg(test)]
+mod tests;

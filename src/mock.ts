@@ -1,0 +1,95 @@
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+
+import type { Account, Body, Folder, Message, Page, Problem } from "./api";
+
+/** A made-up Rust side, for tests and for work on the interface without real mail. */
+export type Mock = {
+  accounts: Account[];
+  /** By folder, newest first. */
+  mail: Record<Folder, Message[]>;
+  bodies: Record<string, Body>;
+  pageSize: number;
+  /** Commands that fail, and with what, at once or later. */
+  failing: Record<string, Problem | Promise<Problem>>;
+  /** Every command with its arguments, in order. */
+  calls: [string, Record<string, unknown>][];
+};
+
+const HOUR = 3600;
+
+export function start(changes: Partial<Mock> = {}): Mock {
+  const now = Math.floor(Date.now() / 1000);
+  const message = (id: string, from: string, subject: string, preview: string, age: number, unread = false) =>
+    ({ id, from, to: "me@example.com", subject, preview, received: now - age * HOUR, unread });
+  const older = Array.from({ length: 70 }, (_, i) =>
+    message(`old${i}`, `Sender ${i + 1} <s${i}@example.com>`, `Older message ${i + 1}`, "Nothing new here.", 80 + i * 20),
+  );
+  const mock: Mock = {
+    accounts: [
+      { id: 1, email: "me@example.com" },
+      { id: 2, email: "work@example.com" },
+    ],
+    mail: {
+      inbox: [
+        message("trip", "Mali Suwan <mali@example.com>", "ไปเชียงใหม่กันไหม", "จองที่พักไว้ให้แล้ว ดูรายละเอียดได้ที่", 0.2, true),
+        message("news", "The Bakery <news@bakery.example>", "Three new mochi for winter", "Strawberry, black sesame and yuzu", 2, true),
+        message("bill", "Power Company <bill@power.example>", "Your bill for December", "The amount is 812.50 baht", 30),
+        ...older,
+      ],
+      starred: [message("bill", "Power Company <bill@power.example>", "Your bill for December", "The amount is 812.50 baht", 30)],
+      sent: [],
+    },
+    bodies: {
+      trip: {
+        html: false,
+        text: "จองที่พักไว้ให้แล้ว ดูรายละเอียดได้ที่ https://hotel.example/booking (ห้องละ 900 บาท)\n\nถ้าว่างบอกด้วยนะ\nมะลิ\n",
+        pictures: [],
+      },
+      news: {
+        html: true,
+        text: `<style>.end { display: none } .box { background: #fdf2f8; border-radius: 16px; padding: 28px; text-align: center }</style>
+          <div class="box"><img src="cid:logo" width="96"><h1 style="color:#9d174d">Three new mochi for winter</h1>
+          <p>Strawberry, black sesame and yuzu, made every morning.</p>
+          <img src="https://bakery.example/banner.png" alt="Three mochi on a plate" width="420">
+          <p><a href="https://bakery.example/order" style="background:#9d174d;color:#fff;padding:10px 18px;border-radius:8px">Order now</a></p></div>
+          <div class="end"><img src="https://bakery.example/hidden.png"></div><img src="https://bakery.example/pixel.png" width="1" height="1">
+          <script>parent.document.title = "broken into"</script>`,
+        pictures: [{ cid: "logo", name: "logo.svg", part: null, data: `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><circle cx="4.5" cy="4.5" r="4" fill="#ec4899"/></svg>')}` }],
+      },
+    },
+    pageSize: 50,
+    failing: {},
+    calls: [],
+    ...changes,
+  };
+  const commands: Record<string, (args: any) => unknown> = {
+    accounts: () => mock.accounts,
+    saved: () => [],
+    page: ({ folder, next }: { folder: Folder; next: string | null }): Page => {
+      const from = Number(next ?? 0);
+      const to = from + mock.pageSize;
+      const all = mock.mail[folder];
+      return { messages: all.slice(from, to), next: to < all.length ? String(to) : null };
+    },
+    body: ({ id }) => mock.bodies[id] ?? { html: false, text: "Nothing new here.", pictures: [] },
+    sign_in: () => {
+      mock.accounts = [...mock.accounts, { id: 9, email: "new@example.com" }];
+      return 9;
+    },
+    remove: ({ account }) => {
+      mock.accounts = mock.accounts.filter(({ id }) => id !== account);
+    },
+    "plugin:window|is_maximized": () => false,
+  };
+  mockWindows("main");
+  mockIPC(
+    async (command, args) => {
+      mock.calls.push([command, args as Record<string, unknown>]);
+      const problem = await mock.failing[command];
+      if (problem) throw problem;
+      return commands[command]?.(args);
+    },
+    { shouldMockEvents: true },
+  );
+  return mock;
+}

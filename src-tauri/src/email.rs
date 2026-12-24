@@ -1,0 +1,261 @@
+//! The text and pictures of a message, from the parts Gmail splits it into.
+
+use base64::Engine;
+use base64::alphabet::URL_SAFE;
+use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
+use base64::prelude::BASE64_STANDARD;
+use encoding_rs::{Encoding, WINDOWS_1252};
+use serde_json::Value;
+use url::Url;
+
+use crate::mail::{Body, Error, Picture};
+
+const BASE64: GeneralPurpose = GeneralPurpose::new(
+    &URL_SAFE,
+    GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
+);
+
+/// What a message shows. `fetch` gets the data of a part that is too large to come with the
+/// message, by its attachment id.
+pub fn read(
+    payload: &Value,
+    fetch: &dyn Fn(&str) -> Result<Vec<u8>, Error>,
+) -> Result<Body, Error> {
+    let mut pictures = Vec::new();
+    find_pictures(payload, &mut pictures)?;
+    let texts = texts(payload, fetch)?;
+    let html = texts.iter().any(|text| text.html);
+    let texts = texts.into_iter().map(|text| {
+        if text.html == html {
+            return text.text;
+        }
+        let text = text.text.replace('&', "&amp;").replace('<', "&lt;");
+        format!("<div style=\"white-space: pre-wrap\">{text}</div>")
+    });
+    Ok(Body {
+        html,
+        text: texts.collect::<Vec<_>>().join("\n\n"),
+        pictures,
+    })
+}
+
+/// The address if it is a web page or file, in the form a browser would use. Nothing else in a
+/// message may be opened.
+pub fn web_address(address: &str) -> Option<String> {
+    let address = Url::parse(address.trim()).ok()?;
+    let web = matches!(address.scheme(), "http" | "https") && address.has_host();
+    web.then(|| address.into())
+}
+
+fn find_pictures(part: &Value, found: &mut Vec<Picture>) -> Result<(), Error> {
+    for part in part["parts"].as_array().into_iter().flatten() {
+        find_pictures(part, found)?;
+    }
+    let kind = part["mimeType"].as_str().unwrap_or_default();
+    if !kind.starts_with("image/") {
+        return Ok(());
+    }
+    let body = &part["body"];
+    let id = body["attachmentId"].as_str().map(String::from);
+    let data = match (&id, body["data"].as_str()) {
+        (None, Some(data)) => {
+            let data = BASE64_STANDARD.encode(bytes(data)?);
+            Some(format!("data:{kind};base64,{data}"))
+        }
+        (None, None) => return Ok(()),
+        (Some(_), _) => None,
+    };
+    let cid = header(part, "Content-ID").trim();
+    found.push(Picture {
+        cid: cid.trim_start_matches('<').trim_end_matches('>').into(),
+        name: part["filename"].as_str().unwrap_or_default().into(),
+        part: id,
+        data,
+    });
+    Ok(())
+}
+
+struct Text {
+    html: bool,
+    text: String,
+}
+
+fn texts(part: &Value, fetch: &dyn Fn(&str) -> Result<Vec<u8>, Error>) -> Result<Vec<Text>, Error> {
+    let kind = part["mimeType"].as_str().unwrap_or_default();
+    if let Some(parts) = part["parts"].as_array() {
+        let mut all = Vec::new();
+        if kind == "multipart/alternative" {
+            // The same content in several forms, the best last.
+            for part in parts.iter().rev() {
+                all = texts(part, fetch)?;
+                if !all.is_empty() {
+                    break;
+                }
+            }
+        } else {
+            for part in parts {
+                all.extend(texts(part, fetch)?);
+            }
+        }
+        return Ok(all);
+    }
+    let named = part["filename"]
+        .as_str()
+        .is_some_and(|name| !name.is_empty());
+    if named || !matches!(kind, "text/plain" | "text/html") {
+        return Ok(Vec::new());
+    }
+    let body = &part["body"];
+    let bytes = match (body["data"].as_str(), body["attachmentId"].as_str()) {
+        (Some(data), _) => bytes(data)?,
+        (None, Some(id)) => fetch(id)?,
+        (None, None) => return Ok(Vec::new()),
+    };
+    let text = decode(bytes, header(part, "Content-Type"));
+    let html = kind == "text/html";
+    let text = Text { html, text };
+    Ok(if text.text.trim().is_empty() {
+        Vec::new()
+    } else {
+        vec![text]
+    })
+}
+
+/// A header of a message or part, or nothing if it is not there.
+pub fn header<'a>(part: &'a Value, name: &str) -> &'a str {
+    let headers = part["headers"].as_array().into_iter().flatten();
+    headers
+        .filter(|h| {
+            h["name"]
+                .as_str()
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+        })
+        .find_map(|h| h["value"].as_str())
+        .unwrap_or_default()
+}
+
+/// The data of a part, as Gmail writes it.
+pub fn bytes(data: &str) -> Result<Vec<u8>, Error> {
+    let damaged = |_| Error::Failed("This message is damaged.".into());
+    BASE64.decode(data).map_err(damaged)
+}
+
+fn decode(bytes: Vec<u8>, content_type: &str) -> String {
+    // Gmail may have converted the text already, without changing the header. Text with escape
+    // characters looks like UTF-8 but may be ISO-2022-JP.
+    match String::from_utf8(bytes) {
+        Ok(text) if !text.contains('\x1b') => text,
+        other => {
+            let bytes = other.map_or_else(|e| e.into_bytes(), String::into_bytes);
+            let charset = content_type.split(';').find_map(|parameter| {
+                let (name, value) = parameter.split_once('=')?;
+                let charset = name.trim().eq_ignore_ascii_case("charset");
+                charset.then(|| value.trim().trim_matches('"'))
+            });
+            let encoding = charset.and_then(|c| Encoding::for_label(c.as_bytes()));
+            encoding.unwrap_or(WINDOWS_1252).decode(&bytes).0.into()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn part(kind: &str, charset: &str, bytes: &[u8]) -> Value {
+        json!({
+            "mimeType": kind,
+            "filename": "",
+            "headers": [{"name": "content-type", "value": format!("{kind}; Charset=\"{charset}\"")}],
+            "body": {"data": BASE64.encode(bytes)},
+        })
+    }
+
+    fn read(part: &Value) -> Body {
+        super::read(part, &|_| panic!("nothing to fetch")).unwrap()
+    }
+
+    #[test]
+    fn the_best_form_is_shown_and_attached_files_are_left_out() {
+        let html = part("text/html", "utf-8", b"<b>Hi</b>");
+        let plain = part("text/plain", "utf-8", "สวัสดี".as_bytes());
+        let both = json!({"mimeType": "multipart/alternative", "parts": [plain, html]});
+        let mut file = part("text/plain", "utf-8", b"attached");
+        file["filename"] = "notes.txt".into();
+        let footer = part("text/plain", "utf-8", b"a <b> & c");
+        let mail = json!({"mimeType": "multipart/mixed", "parts": [both, file, footer]});
+        let mail = read(&mail);
+        assert!(mail.html);
+        let footer = r#"<div style="white-space: pre-wrap">a &lt;b> &amp; c</div>"#;
+        assert_eq!(mail.text, format!("<b>Hi</b>\n\n{footer}"));
+
+        let empty = part("text/html", "utf-8", b" \r\n");
+        let invitation = part("text/calendar", "utf-8", b"BEGIN");
+        let mail = json!({
+            "mimeType": "multipart/alternative", "parts": [plain, empty, invitation],
+        });
+        let mail = read(&mail);
+        assert_eq!((mail.html, mail.text.as_str()), (false, "สวัสดี"));
+    }
+
+    #[test]
+    fn pictures_are_listed_with_what_the_text_calls_them() {
+        let mail = json!({"mimeType": "multipart/related", "parts": [
+            {
+                "mimeType": "image/png", "filename": "logo.png", "body": {"attachmentId": "a1"},
+                "headers": [{"name": "Content-Id", "value": " <logo@1> "}],
+            },
+            {"mimeType": "image/gif", "filename": "", "body": {"data": "_-8"}},
+            {"mimeType": "application/pdf", "filename": "x.pdf", "body": {"attachmentId": "a2"}},
+        ]});
+        let [logo, small] = &read(&mail).pictures[..] else {
+            panic!("two pictures")
+        };
+        assert_eq!(
+            (logo.cid.as_str(), logo.name.as_str()),
+            ("logo@1", "logo.png")
+        );
+        assert_eq!((logo.part.as_deref(), &logo.data), (Some("a1"), &None));
+        assert_eq!(small.data.as_deref(), Some("data:image/gif;base64,/+8="));
+    }
+
+    #[test]
+    fn only_web_addresses_can_be_opened() {
+        let open = |address| web_address(address);
+        assert_eq!(
+            open(" HTTPS://x.org/a b\"").unwrap(),
+            "https://x.org/a%20b%22"
+        );
+        for address in [
+            "javascript:alert(1)",
+            "file:///c:/x.exe",
+            "/x",
+            "x.org",
+            "mailto:a@b",
+            "ms-settings:",
+        ] {
+            assert_eq!(open(address), None, "{address}");
+        }
+    }
+
+    #[test]
+    fn old_character_sets_are_read() {
+        // Text in a declared set, UTF-8 whatever is declared, and an unknown set.
+        let read = |charset, bytes| read(&part("text/plain", charset, bytes)).text;
+        assert_eq!(read("tis-620", b"\xa1\xa2"), "กข");
+        assert_eq!(read("iso-2022-jp", b"\x1b$B$\"\x1b(B"), "あ");
+        assert_eq!(read("tis-620", "กข".as_bytes()), "กข");
+        assert_eq!(read("none", b"caf\xe9"), "café");
+    }
+
+    #[test]
+    fn large_text_is_fetched_and_damaged_text_is_reported() {
+        let large = json!({"mimeType": "text/plain", "body": {"attachmentId": "big"}});
+        let fetch = |id: &str| Ok(format!("fetched {id}").into_bytes());
+        assert_eq!(super::read(&large, &fetch).unwrap().text, "fetched big");
+        let damaged = json!({"mimeType": "text/plain", "body": {"data": "*"}});
+        assert!(super::read(&damaged, &fetch).is_err());
+    }
+}

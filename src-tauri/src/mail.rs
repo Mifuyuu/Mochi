@@ -1,0 +1,108 @@
+//! Mail types, as the window gets them.
+
+use serde::ser::SerializeStruct;
+use serde::{Deserialize, Serialize, Serializer};
+
+pub type AccountId = u32;
+/// Unique only within an account.
+pub type MessageId = String;
+
+#[derive(Serialize)]
+pub struct Account {
+    pub id: AccountId,
+    pub email: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Folder {
+    Inbox,
+    Starred,
+    Sent,
+}
+
+impl Folder {
+    /// Gmail's label, also the name in the database.
+    pub fn label(self) -> &'static str {
+        match self {
+            Folder::Inbox => "INBOX",
+            Folder::Starred => "STARRED",
+            Folder::Sent => "SENT",
+        }
+    }
+}
+
+/// What the message list shows. The body is fetched only when the message is opened.
+#[derive(Serialize)]
+pub struct Message {
+    pub id: MessageId,
+    /// As in the message, such as `Mali <mali@example.com>`.
+    pub from: String,
+    pub to: String,
+    pub subject: String,
+    pub preview: String,
+    /// Seconds since 1970, UTC.
+    pub received: i64,
+    pub unread: bool,
+}
+
+/// The body of a message. It comes from anyone: the window must not trust it.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Body {
+    pub html: bool,
+    pub text: String,
+    /// The pictures that came with the message.
+    pub pictures: Vec<Picture>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Picture {
+    /// What the HTML calls it, after “cid:”. May be empty.
+    pub cid: String,
+    pub name: String,
+    /// The attachment id to fetch it by.
+    pub part: Option<String>,
+    /// A “data:” address, for a small one that came at once.
+    pub data: Option<String>,
+}
+
+/// Some of the messages of a folder, newest first.
+#[derive(Serialize)]
+pub struct Page {
+    pub messages: Vec<Message>,
+    /// Asks the server for the page after this one, if there is one.
+    pub next: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Error {
+    /// The account has to sign in again.
+    SignedOut,
+    NoMessage,
+    Failed(String),
+}
+
+impl From<String> for Error {
+    fn from(error: String) -> Error {
+        Error::Failed(error)
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Error::SignedOut => "Google has signed this account out of Mochi.",
+            Error::NoMessage => "This message no longer exists.",
+            Error::Failed(error) => error,
+        })
+    }
+}
+
+impl Serialize for Error {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut error = serializer.serialize_struct("Error", 2)?;
+        error.serialize_field("signedOut", &(*self == Error::SignedOut))?;
+        error.serialize_field("message", &self.to_string())?;
+        error.end()
+    }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "mochi-pictures",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Logs would list the pictures.
+  "observability": { "enabled": false },
+  "send_metrics": false
+}

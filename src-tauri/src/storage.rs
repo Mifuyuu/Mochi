@@ -1,0 +1,363 @@
+//! Accounts, message details and settings in SQLite. Message bodies are never stored.
+
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
+
+use rusqlite::{Connection, OptionalExtension, Result, Row, TransactionBehavior, params};
+
+use crate::mail::{Account, AccountId, Folder, Message, MessageId};
+
+/// Each entry brings the database one version up. Add to the end; never change one that shipped.
+const MIGRATIONS: &[&str] = &["
+    CREATE TABLE account (
+        -- Never used again after the account is removed: a late answer may still name it.
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email TEXT NOT NULL UNIQUE
+    ) STRICT;
+    -- Ids are unique only within an account.
+    CREATE TABLE message (
+        account INTEGER NOT NULL REFERENCES account ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        sender TEXT NOT NULL,
+        recipients TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        preview TEXT NOT NULL,
+        received INTEGER NOT NULL,
+        unread INTEGER NOT NULL,
+        PRIMARY KEY (account, id)
+    ) STRICT;
+    CREATE TABLE message_folder (
+        account INTEGER NOT NULL,
+        folder TEXT NOT NULL,
+        message TEXT NOT NULL,
+        PRIMARY KEY (account, folder, message),
+        FOREIGN KEY (account, message) REFERENCES message ON DELETE CASCADE
+    ) STRICT;
+    CREATE INDEX message_folder_message ON message_folder (account, message);
+    CREATE TABLE setting (
+        name TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    ) STRICT;
+"];
+
+pub struct Store {
+    db: Mutex<Connection>,
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Store, String> {
+        Connection::open(path)
+            .map_err(|e| e.to_string())
+            .and_then(Store::new)
+    }
+
+    #[cfg(test)]
+    pub fn in_memory() -> Store {
+        Store::new(Connection::open_in_memory().unwrap()).unwrap()
+    }
+
+    fn new(mut db: Connection) -> Result<Store, String> {
+        migrate(&mut db)?;
+        let db = Mutex::new(db);
+        Ok(Store { db })
+    }
+
+    fn db(&self) -> MutexGuard<'_, Connection> {
+        self.db.lock().unwrap()
+    }
+
+    pub fn accounts(&self) -> Result<Vec<Account>> {
+        let db = self.db();
+        let mut query = db.prepare("SELECT id, email FROM account ORDER BY id")?;
+        let accounts = query.query_map([], |row| {
+            Ok(Account {
+                id: row.get(0)?,
+                email: row.get(1)?,
+            })
+        })?;
+        accounts.collect()
+    }
+
+    /// Returns the id of the account, which may be there already.
+    pub fn add_account(&self, email: &str) -> Result<AccountId> {
+        let db = self.db();
+        db.execute(
+            "INSERT INTO account (email) VALUES (?1) ON CONFLICT DO NOTHING",
+            [email],
+        )?;
+        let query = "SELECT id FROM account WHERE email = ?1";
+        db.query_row(query, [email], |row| row.get(0))
+    }
+
+    pub fn email(&self, account: AccountId) -> Result<Option<String>> {
+        let query = "SELECT email FROM account WHERE id = ?1";
+        self.db()
+            .query_row(query, [account], |row| row.get(0))
+            .optional()
+    }
+
+    /// Removes the account with all of its mail.
+    pub fn remove_account(&self, account: AccountId) -> Result<()> {
+        self.db()
+            .execute("DELETE FROM account WHERE id = ?1", [account])?;
+        Ok(())
+    }
+
+    /// The saved messages of a folder, newest first.
+    pub fn messages(&self, account: AccountId, folder: Folder) -> Result<Vec<Message>> {
+        let db = self.db();
+        let mut query = db.prepare(
+            "SELECT m.id, m.sender, m.recipients, m.subject, m.preview, m.received, m.unread
+             FROM message_folder f JOIN message m ON m.account = f.account AND m.id = f.message
+             WHERE f.account = ?1 AND f.folder = ?2
+             ORDER BY m.received DESC, m.id DESC",
+        )?;
+        let messages = query.query_map(params![account, folder.label()], message)?;
+        messages.collect()
+    }
+
+    /// Makes `messages` the whole content of a folder. All of it is saved, or none.
+    pub fn save_messages(
+        &self,
+        account: AccountId,
+        folder: Folder,
+        messages: &[Message],
+    ) -> Result<()> {
+        let mut db = self.db();
+        let save = db.transaction()?;
+        save.execute(
+            "DELETE FROM message_folder WHERE account = ?1 AND folder = ?2",
+            params![account, folder.label()],
+        )?;
+        {
+            let mut upsert = save.prepare(
+                "INSERT INTO message (account, id, sender, recipients, subject, preview, received, unread)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT (account, id) DO UPDATE SET
+                     sender = excluded.sender, recipients = excluded.recipients,
+                     subject = excluded.subject,
+                     preview = excluded.preview, received = excluded.received,
+                     unread = excluded.unread",
+            )?;
+            let mut link = save.prepare(
+                "INSERT OR IGNORE INTO message_folder (account, folder, message)
+                 VALUES (?1, ?2, ?3)",
+            )?;
+            for m in messages {
+                upsert.execute(params![
+                    account, m.id, m.from, m.to, m.subject, m.preview, m.received, m.unread
+                ])?;
+                link.execute(params![account, folder.label(), m.id])?;
+            }
+        }
+        // Messages that are in no folder any more.
+        save.execute(
+            "DELETE FROM message WHERE account = ?1 AND NOT EXISTS (
+                 SELECT 1 FROM message_folder f
+                 WHERE f.account = message.account AND f.message = message.id)",
+            [account],
+        )?;
+        save.commit()
+    }
+
+    pub fn mark_read(&self, account: AccountId, id: &MessageId) -> Result<()> {
+        self.db().execute(
+            "UPDATE message SET unread = 0 WHERE account = ?1 AND id = ?2",
+            params![account, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn setting(&self, name: &str) -> Result<Option<String>> {
+        let query = "SELECT value FROM setting WHERE name = ?1";
+        self.db()
+            .query_row(query, [name], |row| row.get(0))
+            .optional()
+    }
+
+    pub fn save_setting(&self, name: &str, value: &str) -> Result<()> {
+        self.db().execute(
+            "INSERT INTO setting (name, value) VALUES (?1, ?2)
+             ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+            [name, value],
+        )?;
+        Ok(())
+    }
+}
+
+fn message(row: &Row<'_>) -> Result<Message> {
+    Ok(Message {
+        id: row.get(0)?,
+        from: row.get(1)?,
+        to: row.get(2)?,
+        subject: row.get(3)?,
+        preview: row.get(4)?,
+        received: row.get(5)?,
+        unread: row.get(6)?,
+    })
+}
+
+fn migrate(db: &mut Connection) -> Result<(), String> {
+    let version = run_migrations(db).map_err(|e| e.to_string())?;
+    if version > MIGRATIONS.len() {
+        return Err("it was saved by a newer version of Mochi".into());
+    }
+    Ok(())
+}
+
+/// Returns the version the database had.
+fn run_migrations(db: &mut Connection) -> Result<usize> {
+    db.pragma_update(None, "foreign_keys", true)?;
+    // Taken before reading the version, so that two running copies do not both migrate.
+    let upgrade = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let version: u32 = upgrade.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let version = version as usize;
+    for migration in MIGRATIONS.iter().skip(version) {
+        upgrade.execute_batch(migration)?;
+    }
+    if version < MIGRATIONS.len() {
+        upgrade.pragma_update(None, "user_version", MIGRATIONS.len() as u32)?;
+    }
+    upgrade.commit()?;
+    Ok(version)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store() -> Store {
+        let store = Store::in_memory();
+        for (id, email) in [(1, "a@example.com"), (2, "b@example.com")] {
+            assert_eq!(store.add_account(email), Ok(id));
+        }
+        store
+    }
+
+    fn mail(id: &str, received: i64) -> Message {
+        Message {
+            id: id.into(),
+            from: "From".into(),
+            to: "To".into(),
+            subject: format!("Subject {id}"),
+            preview: String::new(),
+            received,
+            unread: true,
+        }
+    }
+
+    fn ids(store: &Store, account: AccountId, folder: Folder) -> Vec<String> {
+        let messages = store.messages(account, folder).unwrap();
+        messages.into_iter().map(|m| m.id).collect()
+    }
+
+    #[test]
+    fn accounts_with_the_same_message_id_stay_apart() {
+        let store = store();
+        store
+            .save_messages(1, Folder::Inbox, &[mail("x", 1)])
+            .unwrap();
+        let theirs = Message {
+            subject: "Theirs".into(),
+            ..mail("x", 1)
+        };
+        store.save_messages(2, Folder::Inbox, &[theirs]).unwrap();
+        store.mark_read(1, &"x".into()).unwrap();
+
+        let (ours, theirs) = (
+            store.messages(1, Folder::Inbox).unwrap(),
+            store.messages(2, Folder::Inbox).unwrap(),
+        );
+        assert_eq!(
+            (ours[0].subject.as_str(), ours[0].unread),
+            ("Subject x", false)
+        );
+        assert_eq!(
+            (theirs[0].subject.as_str(), theirs[0].unread),
+            ("Theirs", true)
+        );
+
+        store.save_messages(1, Folder::Inbox, &[]).unwrap();
+        assert_eq!(ids(&store, 2, Folder::Inbox), ["x"]);
+    }
+
+    #[test]
+    fn removing_an_account_removes_only_its_mail() {
+        let store = store();
+        for account in [1, 2] {
+            store
+                .save_messages(account, Folder::Inbox, &[mail("x", 1)])
+                .unwrap();
+        }
+        store.remove_account(1).unwrap();
+        assert_eq!(store.email(1), Ok(None));
+        assert!(ids(&store, 1, Folder::Inbox).is_empty());
+        assert_eq!(ids(&store, 2, Folder::Inbox), ["x"]);
+
+        // An account added again is there once, and never gets the id of a removed one.
+        assert_eq!(store.add_account("b@example.com"), Ok(2));
+        store.remove_account(2).unwrap();
+        assert!(store.add_account("a@example.com").unwrap() > 2);
+    }
+
+    #[test]
+    fn saving_a_folder_replaces_it() {
+        let store = store();
+        let all = [mail("old", 1), mail("new", 3), mail("mid", 2)];
+        store.save_messages(1, Folder::Inbox, &all).unwrap();
+        store
+            .save_messages(1, Folder::Starred, &[mail("old", 1)])
+            .unwrap();
+        assert_eq!(ids(&store, 1, Folder::Inbox), ["new", "mid", "old"]);
+
+        // The server decides what is read, as it may be marked unread elsewhere.
+        store.mark_read(1, &"new".into()).unwrap();
+        store
+            .save_messages(1, Folder::Inbox, &[mail("new", 3)])
+            .unwrap();
+        let inbox = store.messages(1, Folder::Inbox).unwrap();
+        assert_eq!(inbox.len(), 1);
+        assert!(inbox[0].unread);
+        // Still in the other folder.
+        assert_eq!(ids(&store, 1, Folder::Starred), ["old"]);
+        // In no folder: gone.
+        let query = "SELECT count(*) FROM message";
+        let left: u32 = store.db().query_row(query, [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 2);
+    }
+
+    #[test]
+    fn a_failed_save_changes_nothing() {
+        let store = store();
+        store
+            .save_messages(1, Folder::Inbox, &[mail("x", 1)])
+            .unwrap();
+        // There is no account 9.
+        assert!(
+            store
+                .save_messages(9, Folder::Inbox, &[mail("y", 1)])
+                .is_err()
+        );
+        assert_eq!(ids(&store, 1, Folder::Inbox), ["x"]);
+        assert!(ids(&store, 9, Folder::Inbox).is_empty());
+    }
+
+    #[test]
+    fn data_survives_reopening_and_a_newer_database_is_refused() {
+        let path = std::env::temp_dir().join(format!("mochi-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        Store::open(&path)
+            .unwrap()
+            .save_setting("theme", "dark")
+            .unwrap();
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.setting("theme").unwrap().as_deref(), Some("dark"));
+        assert_eq!(store.setting("other").unwrap(), None);
+
+        store.db().pragma_update(None, "user_version", 99).unwrap();
+        drop(store);
+        let error = Store::open(&path).err().unwrap();
+        assert!(error.contains("newer version"));
+        std::fs::remove_file(&path).unwrap();
+    }
+}

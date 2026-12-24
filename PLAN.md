@@ -1,0 +1,329 @@
+# Mochi — Desktop Email Client (Tauri)
+
+## Role
+
+You are a senior Rust desktop application engineer specializing in Tauri, web interfaces, secure OAuth authentication, email clients, cross-platform development, and performance optimization.
+
+Your task is to build **Mochi** as a desktop application with **[Tauri 2](https://tauri.app/)**: Rust for everything that touches mail, accounts and storage, and React with [shadcn/ui](https://ui.shadcn.com/) for the interface.
+
+The first version used CPUI. It moved to Tauri on 2026-12-24 for a more customizable interface, animation, and newsletters in their original look, at the cost of memory. Make incremental, testable changes.
+
+## 1. Project Goals
+
+Mochi is a lightweight desktop email client that aggregates 2–10 Gmail accounts into one application.
+
+Target platforms:
+- Windows
+- macOS
+
+Primary goals:
+1. Low memory consumption and fast startup.
+2. A modern email-client interface.
+3. Secure multi-account Gmail integration.
+4. Lazy loading: fetch message bodies when users open messages rather than preloading all content.
+5. Maintainable architecture that supports future features.
+6. Reliable builds and measurable performance.
+
+The intended UI includes:
+- Sidebar with account selection and navigation.
+- Inbox with a message list.
+- Message reader panel.
+- Loading, empty, error, and authentication states.
+- Settings and account-management views.
+
+Do not sacrifice essential email readability merely to reduce binary size or memory usage.
+
+## 2. Mandatory First Step: Check the Starting Point
+
+Before modifying files:
+
+1. Inspect whatever is in the repository at that time; do not overwrite work that has been added since this plan was written.
+2. Confirm the toolchain: Rust 1.89 or later and Node.js 22 or later, plus the MSVC build tools on Windows or Xcode command line tools on macOS.
+3. Check the current Tauri 2 release and its changelog. Keep the `tauri` crate and `@tauri-apps/api` on the same minor version, or the build stops.
+4. Produce a concise implementation plan with risks and acceptance criteria.
+
+If a required file, credential, or external service is unavailable, continue with the parts that can be implemented and clearly document the limitation.
+
+## 3. Target Architecture
+
+Separate the application into UI, core logic, and infrastructure.
+
+Suggested logical modules:
+
+- The interface, in `src/`: React components, and what is selected or being loaded.
+- Commands: the only way from the interface to Rust.
+- `gmail`: Gmail API client and message operations.
+- `auth`: OAuth 2.0 login, token persistence, refresh, and logout.
+- `storage`: SQLite persistence and migrations.
+- `accounts`: Multi-account management and account isolation.
+- `email`: Message models, MIME parsing, and content handling.
+- `tasks`: Background operations and cancellation where appropriate.
+
+Create a module only when a phase needs it, rather than creating unnecessary abstractions.
+
+Keep Gmail, OAuth, and database logic in Rust and independent of Tauri wherever practical. Tokens never reach the interface.
+
+Use typed Rust models, explicit error handling, and asynchronous network operations. Never block the UI thread with network requests or expensive parsing.
+
+Avoid introducing a complex architecture without a demonstrated need.
+
+## 4. UI Requirements
+
+How Tauri shapes the code:
+- Commands that use the network or the database run on threads where they may block, never on the main thread.
+- The interface loads data with React Query, keyed by account, folder and message, so an answer can only appear where it belongs.
+- Use the components and color variables of shadcn/ui before writing new ones.
+- The window gets only the permissions its title bar needs (`src-tauri/capabilities/main.json`).
+
+Implement a modern desktop layout with:
+
+### Sidebar
+- Account switcher supporting multiple Gmail accounts.
+- Inbox and other supported folders.
+- Clear visual indication of the active account and selected folder.
+
+### Message List
+- Sender.
+- Subject.
+- Short preview.
+- Date or time.
+- Read/unread state.
+- Loading and empty states.
+
+### Message Reader
+- Open a selected message.
+- Display sender, subject, date, and message body.
+- Show a loading state while fetching the message.
+- Display useful errors and provide a retry action.
+- Support plain-text messages first.
+
+Design the interface for desktop window resizing and reasonable accessibility.
+
+Use mock data for initial UI development so the interface can be tested without Google credentials or network access.
+
+Do not hardcode Gmail account data into the UI.
+
+## 5. HTML Email Strategy
+
+Email bodies are untrusted content. Do not execute arbitrary HTML or scripts inside the application's privileged context.
+
+First, implement reliable plain-text rendering and MIME parsing.
+
+Show HTML messages in an isolated frame, with their original look. Do not implement a custom HTML/CSS engine.
+
+For that frame:
+If a WebView is necessary:
+- Keep it separate from privileged application functionality.
+- Disable unnecessary scripting and privileged bridge access.
+- Prevent untrusted email content from accessing application secrets or invoking native commands.
+- Handle remote images and external resources conservatively.
+- Sanitize or constrain content using a well-maintained solution.
+- Document the security model and limitations.
+
+Do not claim full Gmail-compatible rendering until it has been tested against representative email samples.
+
+## 6. Gmail and OAuth Requirements
+
+Requirements:
+- Use the official Gmail API.
+- Request only the OAuth scopes required for supported functionality.
+- Implement secure token storage using the operating system's credential store where supported.
+- Support token refresh and clear authentication errors.
+- Keep accounts isolated so messages and tokens cannot be accidentally mixed.
+- Support adding and removing accounts.
+- Avoid downloading full message bodies until a message is opened.
+- Use pagination for message lists.
+- Handle rate limits, network errors, expired tokens, and API failures.
+
+Never hardcode client secrets, access tokens, refresh tokens, or credentials in source code or logs.
+
+Verify the appropriate OAuth flow for a native desktop application. Do not assume a client secret embedded in a desktop binary can remain confidential.
+
+If credentials are missing, implement and test the relevant components with mocks where possible.
+
+## 7. SQLite and Caching
+
+Persist only the metadata and cache required for the product's behavior.
+
+Requirements:
+- Store account-associated message metadata.
+- Avoid unnecessary full-body caching.
+- Use database migrations for schema changes.
+- Handle database errors explicitly.
+- Keep blocking database operations off the UI thread when they could affect responsiveness.
+- Ensure data remains associated with the correct Gmail account.
+
+Do not introduce offline-first behavior because offline access is not a current requirement.
+
+## 8. Performance Engineering
+
+Performance is a product requirement, not an assumption.
+
+Measure:
+- Idle RAM consumption.
+- RAM with 10 accounts configured.
+- Startup time.
+- Time to display the inbox.
+- Time to open a message from cache.
+- UI responsiveness during network requests.
+- Release binary size.
+
+Use repeatable tests on the same machine and operating system when comparing one Mochi build with another.
+
+Initial performance targets:
+- Idle RAM: under 100 MB. Set for CPUI; not met with Tauri, see section 13. To be decided again.
+- RAM with 10 accounts configured: under 200 MB. As above.
+- Startup time: under 2 seconds.
+- Cached message opening: p95 under 300 ms.
+
+These are provisional targets, not verified results. Record actual results and explain deviations.
+
+Do not claim a performance improvement without measurements.
+
+## 9. Implementation Strategy
+
+Work incrementally in the following order:
+
+Phase A — Project setup
+- Create the project and verify that an empty window builds and runs.
+
+Phase B — Prototype with mock data
+- Build the application shell: sidebar, message list, and reader.
+- Implement account switching, message selection, and loading, empty, and error states with retry.
+- Test the interface without a display.
+
+Phase C — Core logic
+- Add the message models, SQLite storage, and migrations, independent of the interface.
+- Add unit tests for core behavior, including account isolation.
+
+Phase D — Gmail integration
+- Implement OAuth login, credential storage, token refresh, and account management.
+- Connect the interface to the Gmail service.
+- Implement lazy body loading, pagination, and error handling.
+- Test multiple accounts.
+
+Phase E — Security and email rendering
+- Validate OAuth handling, credential storage, account isolation, MIME parsing, and HTML rendering decisions.
+
+Phase F — Cross-platform validation
+- Build and test on Windows 10 or later.
+- Validate macOS 13 or later using a real macOS environment or CI runner.
+- Document any platform-specific limitations.
+
+Phase G — Benchmark and release decision
+- Measure the metrics in section 8 against their targets.
+- Report measured performance, missing functionality, and remaining risks.
+- Recommend whether Mochi is ready to release.
+
+Main framework risk: the interface runs in the WebView of the system, WebView2 on Windows and WKWebView on macOS, so it must be checked on both.
+
+## 10. Engineering Rules
+
+- Read existing files before editing them.
+- Prefer small, reviewable changes.
+- Avoid unnecessary dependencies.
+- Pin compatible dependency versions where appropriate.
+- Follow Rust and TypeScript formatting and linting conventions.
+- Use `cargo fmt --check`, `cargo clippy`, `cargo test`, `npm test`, `npm run build`, and relevant platform-specific build checks when available.
+- Add tests for newly implemented logic.
+- Never fabricate test results.
+- Never report a build as successful unless the relevant command actually succeeds.
+- Never overwrite user data or credentials.
+- Never commit secrets.
+- Keep documentation synchronized with actual implementation.
+
+If a command fails, inspect the failure, fix it when practical, and rerun the command. Clearly report unresolved failures.
+
+## 11. Definition of Done
+
+A phase is complete only when:
+1. Its implementation exists in the repository.
+2. Relevant tests or verification steps have actually been run.
+3. The results are documented.
+4. Known limitations are explicit.
+5. The next phase can proceed without relying on undocumented assumptions.
+
+For the initial task, completion means:
+- The project builds and opens a window.
+- A prototype using mock data has been implemented or a concrete blocker has been identified.
+- Build and test results have been recorded.
+- The next implementation steps are clear.
+
+## 12. Final Report
+
+At the end of each work session, report:
+
+1. What you inspected.
+2. What you changed.
+3. Files created, modified, or removed.
+4. Commands executed and their actual results.
+5. Tests passed and failed.
+6. Current application limitations.
+7. Security concerns.
+8. Actual performance measurements, if available.
+9. The next recommended task.
+
+Start with section 2, then Phase A.
+
+## 13. Status
+
+Phases A to D are complete on Windows 11, first with CPUI and since 2026-12-24 with Tauri. One real account was signed in. Several real accounts are still to be checked.
+
+Working on it:
+- Run with `npx tauri dev`. Build with `npx tauri build --no-bundle`, which writes `src-tauri/target/release/mochi.exe`. A running `mochi.exe` must be closed first.
+- `npm run dev -- --mode mock` shows the interface with made-up mail at http://localhost:1420, in any browser. `#welcome` shows it without an account and `#read` with everything read.
+- Test with `npm test` (18 tests) and, in `src-tauri`, `cargo test` (24 tests). All pass; `cargo fmt --check`, `cargo clippy` and `tsc` are clean.
+- The CPUI version is in `backup/cpui-2026-12-24`, with its program.
+
+Rust, in `src-tauri/src`:
+- `main.rs`: the window and the commands. `service.rs` joins Gmail and the storage through its `Server` trait, without Tauri.
+- Sign-in, in `auth.rs`: OAuth for desktop apps in the system browser, with PKCE, a random state and a redirect to 127.0.0.1. The only scope is `gmail.modify`, needed to mark messages read, and later to star, archive and send.
+- The OAuth client file is read from `oauth-client.json` in the app data folder. Never put it in the repository.
+- Refresh tokens are in Windows Credential Manager or the macOS keychain (`credentials.rs`), access tokens in memory only. Removing an account deletes both and its saved mail, then asks Google to revoke the token.
+- Gmail, in `gmail.rs`: 50 messages a page, 8 requests at a time. Busy answers are retried 3 times with growing waits. Bodies load when a message is opened, which also marks it read in Gmail.
+- Bodies, in `email.rs`: finds the HTML, or the plain text if there is none, and the pictures that came with the message.
+- Storage, in `storage.rs`: accounts, message details, folders and settings in SQLite, keyed by account. Bodies are not stored, and only the first page of each folder is. To change the schema, add a migration at the end of `MIGRATIONS`; never change an old one.
+- App data is in `%LOCALAPPDATA%\Mochi Mail`, or `~/Library/Application Support/Mochi Mail` on macOS. The WebView keeps its own files in a folder called `mail.mochi.desktop`.
+
+Interface, in `src`:
+- shadcn/ui with its default neutral colors. The theme follows the system until the button in the title bar is pressed. Rust sets it on the window and saves it, and CSS follows with `prefers-color-scheme`.
+- The title bar and window buttons are drawn by the app. Minimize, maximize, restore and close are used through Tauri.
+- Saved messages show while a folder loads. If loading fails, the error shows instead, as offline use is not a goal. The next page loads when the end of the list comes into view.
+- On Windows, WebView2 draws shapes without the graphics card (`BROWSER` in `main.rs`), as their edges were jagged on screens at 100 %.
+- Mochi, in `mochi.tsx`: its eyes follow the pointer, it squishes when clicked, and it sleeps when the loaded inbox is read. It is only where no message is open, rests when nothing happens, respects the system setting for less motion, and can be hidden.
+- Logo: `assets/logo.svg` (one color) and `assets/icon.svg` (tile). `mochi.tsx` draws the same shape. After a change, run `npx tauri icon assets/icon.svg -o src-tauri/icons`, then `python assets/icon.py`, which draws the Windows icon at each size.
+- The “Sign in with Google” button follows Google's branding rules: `assets/google.png` is its official logo, only made smaller. Do not recolor it.
+
+Security of HTML mail:
+1. DOMPurify removes scripts, forms, frames and anything that loads, in a document that is never shown (`html.ts`).
+2. The message is shown in a sandboxed frame without scripts, forms, windows or navigation, under a policy that allows no network address at all.
+3. The policy of the app itself allows no network address either, and Rust refuses to take the window to another site or to open new windows.
+- The frame has the origin of the app, so that the app can handle clicks and fill in pictures. This is safe only while scripts are off: never add `allow-scripts` to it.
+- All pictures load when a message is opened, as the user chose on 2026-12-24. So senders can tell that a message was opened, and see the internet address of the user unless the Worker below is set up. Rust fetches those on the web (`web.rs`) without cookies or a referrer, up to 20 MB each, and never from addresses in the local network.
+- Pictures on the web that are at most 2 by 2 pixels, or hidden, are not loaded: they are there to track. A tracker in a normal picture still works.
+- The Worker, in `worker/`, fetches pictures from Cloudflare instead, so senders do not see the user's internet address. `npm run worker` puts it in the user's own Cloudflare account and writes `picture-proxy.json`, with its address and key, to the app data folder. Mochi reads that file for every picture. If the Worker fails or the file is damaged, pictures stay hidden; Mochi never falls back to loading them directly. Without the file, it loads them directly.
+- Cloudflare then sees which pictures are loaded, and tells every sender the workers.dev name of the account (`CF-Worker`), so that name should not say who the user is. The free plan allows 100,000 pictures a day (2026-12-24). Checked with the real Worker on 2026-12-24: a site that shows the visitor's address saw another one than the user's.
+- Only `http` and `https` links open, in the system browser. A dialog shows where a link leads first, unless its text is the address itself. Rust checks the address again.
+- Checked in the real program with a hostile made-up message: no script ran and nothing was requested from the test server.
+
+Measured on 2026-12-24 (Windows 11, release build):
+- `mochi.exe`: 12.2 MB.
+- Memory with one real account and 50 messages listed: about 210 MB private, 390 MB working set, in 7 processes, nearly all of it WebView2. Tests with made-up mail used up to 370 MB private. The CPUI version had a working set of about 40 MB. The targets in section 8 are not met.
+- Startup, once each: saved messages show after 0.7 s, and Gmail has answered after 3.5 s.
+- Opening a message is not measured yet.
+
+Known limitations:
+- When the Worker fails, pictures are missing without a message.
+- Not tested on macOS, or with a screen reader. On macOS the window buttons are also on the right, unlike other apps there.
+- Not checked by hand: dragging the title bar, resizing by the edges, and Snap Layouts, which may not show over the maximize button.
+- No settings, search, sending, starring, archiving, or automatic refresh yet: press Refresh to get new mail.
+- Attached files other than pictures are not listed, and nothing can be saved.
+- HTML messages are always on white, also in the dark theme. Background pictures from the web are never shown.
+- Not claimed to match Gmail: newsletters are only checked with made-up samples.
+- Unread counts cover the loaded messages only; a plus means there may be more.
+- While the Google project is in Testing, Google signs accounts out after 7 days, and only the test users listed there can sign in.
+- If Gmail cannot be told that a message was read, it shows as unread again after a refresh.
+- The database is not encrypted: senders, subjects and previews can be read by anyone with access to the user's files. Tokens must go in the system's credential store, never here.
+- Other software is called Mochi too, including a flashcard app for Windows and macOS, so check the name before release. The app was called MailBag until 2026-12-24; the repository folder still is.
+
+Next: check a second real account and real newsletters, then the rest of Phase E.
