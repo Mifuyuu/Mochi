@@ -118,6 +118,8 @@ pub struct Draft {
     pub bcc: String,
     pub subject: String,
     pub text: String,
+    /// The same with formatting, or empty if it has none.
+    pub html: String,
     /// The message it is a reply to.
     pub answers: Option<MessageId>,
     #[serde(default)]

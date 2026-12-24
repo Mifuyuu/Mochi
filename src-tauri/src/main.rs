@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod auth;
+mod autostart;
 mod credentials;
 mod draft;
 mod email;
@@ -24,11 +25,15 @@ use mail::{Account, AccountId, Body, Change, Draft, Error, Folder, Message, Mess
 use serde::Serialize;
 use service::Service;
 use storage::Store;
+use tauri::image::Image;
 use tauri::ipc::Response;
-use tauri::webview::NewWindowResponse;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::{NewWindowResponse, Webview};
 use tauri::window::Color;
 use tauri::{
-    AppHandle, Emitter, Manager, State, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, State, Theme, Url, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent, include_image,
 };
 use watch::Watch;
 use web::Web;
@@ -53,6 +58,9 @@ const THEME: &str = "theme";
 
 /// The name of the setting for notifications of all accounts. Each account has one of its own.
 const NOTIFICATIONS: &str = "notifications";
+
+/// The name of the icon near the clock.
+const TRAY: &str = "tray";
 
 /// How often to look for new mail. A look costs 5 of the 6,000 units a user has per minute.
 const LOOK: Duration = Duration::from_secs(60);
@@ -246,6 +254,16 @@ async fn set_account_notify(
     blocking(app, move |_, service| service.set_notify(account, notify)).await
 }
 
+#[tauri::command]
+async fn autostart(app: Shared<'_>) -> Result<bool, Error> {
+    blocking(app, |_, _| autostart::is_on().map_err(Error::Failed)).await
+}
+
+#[tauri::command]
+async fn set_autostart(app: Shared<'_>, on: bool) -> Result<(), Error> {
+    blocking(app, move |_, _| autostart::set(on).map_err(Error::Failed)).await
+}
+
 /// The page follows the theme of its window, as it would follow the system.
 #[tauri::command]
 async fn set_theme(app: Shared<'_>, window: WebviewWindow, dark: bool) -> Result<(), Error> {
@@ -281,6 +299,10 @@ fn main() {
     // Windows takes the size it needs from the program itself.
     context.set_default_window_icon(None);
     tauri::Builder::default()
+        // First, so that a second Mochi ends before it does anything.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            show_window(app);
+        }))
         .manage(Arc::new(app))
         .invoke_handler(tauri::generate_handler![
             accounts,
@@ -301,15 +323,33 @@ fn main() {
             notifications,
             set_notifications,
             set_account_notify,
+            autostart,
+            set_autostart,
             set_theme
         ])
+        .on_window_event(|window, event| {
+            // Without its icon there would be no way back to it, so then it ends.
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && window.app_handle().tray_by_id(TRAY).is_some()
+            {
+                api.prevent_close();
+                hide_window(window.app_handle());
+            }
+        })
         .setup(move |app| {
+            let works = app.state::<Arc<App>>().service.is_ok();
+            let stays = works
+                && add_tray(app.handle())
+                    .inspect_err(|e| eprintln!("no icon near the clock: {e}"))
+                    .is_ok();
+            let quiet = stays && std::env::args().any(|arg| arg == autostart::QUIET);
             let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Mochi")
                 .inner_size(1100.0, 720.0)
                 .min_inner_size(880.0, 520.0)
                 .center()
                 .decorations(false)
+                .visible(!quiet)
                 .theme(theme)
                 .additional_browser_args(BROWSER)
                 .on_navigation(is_ours)
@@ -319,6 +359,9 @@ fn main() {
                 window = window.background_color(Color(23, 23, 23, 255));
             }
             window.build()?;
+            if quiet {
+                hide_window(app.handle());
+            }
             let app = app.handle().clone();
             std::thread::spawn(move || watch(&app));
             Ok(())
@@ -396,8 +439,58 @@ fn watch(app: &AppHandle) {
     }
 }
 
+/// The icon near the clock, for as long as Mochi runs without its window.
+fn add_tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open Mochi", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Mochi", true, None::<&str>)?;
+    let scale = app.primary_monitor()?.map_or(1.0, |m| m.scale_factor());
+    TrayIconBuilder::with_id(TRAY)
+        .icon(tray_icon(scale))
+        .tooltip("Mochi")
+        .menu(&Menu::with_items(app, &[&open, &quit])?)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "quit" => app.exit(0),
+            _ => show_window(app),
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_window(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+/// Drawn for its size, as Windows leaves jagged edges when it makes one smaller.
+fn tray_icon(scale: f64) -> Image<'static> {
+    match 16.0 * scale {
+        ..=16.0 => include_image!("icons/tray/16.png"),
+        ..=20.0 => include_image!("icons/tray/20.png"),
+        ..=24.0 => include_image!("icons/tray/24.png"),
+        _ => include_image!("icons/tray/32.png"),
+    }
+}
+
+fn hide_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+        // Or the page goes on drawing what nobody sees.
+        let page: &Webview = window.as_ref();
+        let _ = page.hide();
+    }
+}
+
 fn show_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        let page: &Webview = window.as_ref();
+        let _ = page.show();
+        let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
     }

@@ -1,4 +1,4 @@
-"""Draws src-tauri/icons/icon.ico, the shape of icon.svg, at each size of its own (needs Pillow).
+"""Draws the icons of Windows, the shape of icon.svg, at each size of its own (needs Pillow).
 
 Small sizes have a larger mochi and a wider fold, or they would be a smudge.
 """
@@ -47,3 +47,6 @@ def icon(size):
 largest, *others = [icon(size) for size in (256, 128, 64, 60, 48, 40, 36, 32, 30, 24, 20, 16)]
 target = Path(__file__).parent.parent / "src-tauri/icons/icon.ico"
 largest.save(target, sizes=[i.size for i in (largest, *others)], append_images=others)
+# Near the clock.
+for size in (16, 20, 24, 32):
+    icon(size).save(target.parent / f"tray/{size}.png")

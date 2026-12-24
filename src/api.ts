@@ -39,6 +39,8 @@ export type Draft = {
   bcc: string;
   subject: string;
   text: string;
+  /** The same with formatting, or empty if it has none. */
+  html: string;
   answers: string | null;
   /** With their data in base64, or the message and part to take it from. */
   files: { name: string; kind: string; data: string; original?: { message: string; part: string } }[];
@@ -74,6 +76,9 @@ export const remove = (account: number) => invoke("remove", { account });
 export const openLink = (address: string) => invoke("open_link", { address });
 export const notifications = () => invoke<boolean>("notifications");
 export const setNotifications = (on: boolean) => invoke("set_notifications", { on });
+/** Whether Mochi starts with the computer. */
+export const autostart = () => invoke<boolean>("autostart");
+export const setAutostart = (on: boolean) => invoke("set_autostart", { on });
 export const setAccountNotify = (account: number, notify: boolean) =>
   invoke("set_account_notify", { account, notify });
 export const setTheme = (dark: boolean) => invoke("set_theme", { dark });

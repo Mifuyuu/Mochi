@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { Loader2, Paperclip, SendHorizontal, X } from "lucide-react";
+import { Loader2, Maximize2, Minimize2, Paperclip, SendHorizontal, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -15,17 +15,19 @@ import {
   AlertDialogTitle,
 } from "./components/ui/alert-dialog";
 import { Button } from "./components/ui/button";
+import { Editor } from "./editor";
 import { fileSize } from "./format";
 import { cn } from "./lib/utils";
+import { asHtml, outgoing } from "./rich-text";
 
 /**
  * A file to send. One from this computer has to be chosen again after Mochi was closed, as only its
  * name is kept. One of a forwarded message stays in Gmail, and `original` tells where.
  */
 type Chosen = Omit<api.Draft["files"][number], "data"> & { size: number; file: File | null };
-export type Beginning = Omit<api.Draft, "files"> & { title: "New message" | "Reply" | "Forward"; files?: Chosen[] };
-/** `start` is the text it began with, such as the quote in a reply. */
-export type Writing = Beginning & { account: number; start: string; files: Chosen[] };
+export type Beginning = Omit<api.Draft, "files" | "html"> & { title: "New message" | "Reply" | "Forward"; files?: Chosen[] };
+/** `start` is the HTML it began with, such as the quote in a reply. */
+export type Writing = Omit<Beginning, "text"> & { account: number; html: string; start: string; files: Chosen[] };
 
 /** What Gmail allows, for all files together. */
 const MAX_FILES = 25 * 1024 * 1024;
@@ -39,8 +41,11 @@ const keep = (draft: Writing) => {
 export const forget = () => localStorage.removeItem(KEY);
 export const kept = (): Writing | null => {
   const draft = JSON.parse(localStorage.getItem(KEY) ?? "null");
-  // Those from older versions have no files or title.
-  return draft && { files: [], title: draft.answers ? "Reply" : "New message", ...draft };
+  if (!draft) return null;
+  // Those from older versions have no files or title, and plain text.
+  const { text, ...others } = draft;
+  const older = text === undefined ? {} : { html: asHtml(text), start: asHtml(draft.start) };
+  return { files: [], title: draft.answers ? "Reply" : "New message", ...others, ...older };
 };
 
 const read = ({ name, kind, file, original }: Chosen) =>
@@ -64,14 +69,16 @@ export function Composer(props: {
   const [draft, setDraft] = useState(props.draft);
   const [copies, setCopies] = useState(!!(draft.cc || draft.bcc));
   const [asking, setAsking] = useState(false);
+  const [large, setLarge] = useState(false);
+  const Resize = large ? Minimize2 : Maximize2;
   const close = () => {
     forget();
     props.onClose();
   };
   const sending = useMutation<unknown, api.Problem>({
     mutationFn: async () => {
-      const { account, start: _, title: __, files, ...mail } = draft;
-      return api.send(account, { ...mail, files: await Promise.all(files.map(read)) });
+      const { account, start: _, title: __, html, files, ...mail } = draft;
+      return api.send(account, { ...mail, ...outgoing(html), files: await Promise.all(files.map(read)) });
     },
     onSuccess: () => {
       close();
@@ -80,12 +87,9 @@ export function Composer(props: {
     },
   });
 
-  const text = useRef<HTMLTextAreaElement>(null);
   const to = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    // Above the quote.
-    text.current!.setSelectionRange(0, 0);
-    (props.draft.to ? text : to).current!.focus();
+    if (!props.draft.to) to.current!.focus();
   }, [props.draft]);
 
   const change = (changes: Partial<Writing>) => {
@@ -108,14 +112,14 @@ export function Composer(props: {
       ? "Gmail sends at most 25 MB of files."
       : sending.error?.message;
 
-  const field = (name: "to" | "cc" | "bcc" | "subject" | "text") => ({
+  const field = (name: "to" | "cc" | "bcc" | "subject") => ({
     value: draft[name],
     disabled: sending.isPending,
     onChange: (event: { target: { value: string } }) => change({ [name]: event.target.value }),
   });
   const { title } = draft;
   const written =
-    draft.text !== draft.start ||
+    draft.html !== draft.start ||
     draft.files.some(({ original }) => !original) ||
     (!draft.answers && !!(draft.to || draft.cc || draft.bcc)) ||
     (title === "New message" && !!draft.subject);
@@ -124,11 +128,28 @@ export function Composer(props: {
     <section
       role="dialog"
       aria-label={title}
-      className="fixed right-5 bottom-5 z-10 flex h-[min(520px,calc(100%-4rem))] w-[520px] flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-xl"
+      className={cn(
+        "fixed z-10 flex flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-xl",
+        "transition-[right,bottom,width,height] duration-200 ease-out motion-reduce:transition-none",
+        large
+          ? "right-[max(2rem,calc(50%-480px))] bottom-8 h-[calc(100%-6rem)] w-[min(960px,calc(100%-4rem))]"
+          : "right-5 bottom-5 h-[min(520px,calc(100%-4rem))] w-[520px]",
+      )}
     >
       <header className="flex items-center gap-2 border-b py-2 pr-2 pl-4">
         <h2 className="text-sm font-medium">{title}</h2>
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">from {props.from}</span>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={large ? "Make smaller" : "Make larger"}
+          title={large ? "Make smaller" : "Make larger"}
+          // The caret stays in the text.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setLarge(!large)}
+        >
+          <Resize />
+        </Button>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -180,11 +201,11 @@ export function Composer(props: {
             <input className={INPUT} {...field("subject")} />
           </Line>
         </div>
-        <textarea
-          ref={text}
-          aria-label="Message"
-          className="min-h-0 flex-1 resize-none bg-transparent px-4 py-3 text-sm leading-6 outline-none"
-          {...field("text")}
+        <Editor
+          start={props.draft.html}
+          focused={!!props.draft.to}
+          disabled={sending.isPending}
+          onChange={(html) => change({ html })}
         />
         {draft.files.length > 0 && (
           <ul aria-label="Files" className="flex max-h-24 shrink-0 flex-wrap gap-2 overflow-y-auto px-4 pt-2">

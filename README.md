@@ -14,13 +14,13 @@ Mochi shows the mail of all your Gmail accounts in one window, without a browser
 - **Many at once.** Tick several messages, or press `Ctrl+A`, then mark them read, star, archive or delete them. Undo brings them all back.
 - **Keys.** `Del` deletes, `E` archives, `S` stars, `U` marks read or unread, `R` replies, `F` forwards, `Ctrl+N` writes and `/` searches. They work with a Thai keyboard too.
 - **Search.** It works like the search in Gmail, with the same words such as `from:` and `has:attachment`.
-- **New mail by itself.** Mochi looks every minute while it is open, and notifies you for the accounts you choose.
+- **New mail by itself.** Mochi looks every minute and notifies you for the accounts you choose. It goes on when you close the window: its icon near the clock opens it again, and quits it with a right-click. In Settings you can let it start with the computer.
 - **Files.** Save what you receive, and send up to 25 MB.
 - **Light and dark.** It follows your system until you choose.
 
 ### Write while you read
 
-New messages, replies and forwarded mail open in a panel that stays while you look at other mail. If you close Mochi halfway, your text is still there the next time.
+New messages, replies and forwarded mail open in a panel that stays while you look at other mail. Write with bold, italic, underline, lists, quotes and links. If you close Mochi halfway, your text is still there the next time.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/write-dark.webp">
@@ -97,7 +97,7 @@ With a free Cloudflare account, `npm run worker` sets up a small Worker of your 
 
 ## Not there yet
 
-Formatted text, signatures, an installer, and notifications while Mochi is closed.
+Signatures, an installer, and colors or pictures in the text you write.
 
 ---
 

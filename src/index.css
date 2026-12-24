@@ -140,6 +140,31 @@
   }
 }
 
+/* The message being written. Mail programs have the same by themselves. */
+.written {
+  & :is(ul, ol) {
+    padding-left: 1.5rem;
+  }
+  & ul {
+    list-style: disc;
+  }
+  & ol {
+    list-style: decimal;
+  }
+  & p {
+    margin: 1em 0;
+  }
+  /* Without a color, which browsers would leave behind when a quote is undone. */
+  & blockquote {
+    border-left: 2px solid var(--ring);
+    padding-left: 0.75rem;
+  }
+  & a {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
+
 /* Mochi moves only in answer to something, and then comes to rest. */
 /* From one form to another. */
 .mochi :is(path, ellipse, g) {

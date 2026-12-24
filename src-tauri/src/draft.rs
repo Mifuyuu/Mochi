@@ -37,15 +37,13 @@ pub fn write(from: &str, draft: &Draft, original: Option<&Value>) -> Result<Stri
         }
     }
     mail += "MIME-Version: 1.0\r\n";
-    let text = draft.text.replace("\r\n", "\n").replace('\n', "\r\n");
-    let text = BASE64_STANDARD.encode(text);
     if draft.files.is_empty() {
-        content(&mut mail, "text/plain; charset=utf-8", &text);
+        words_of(&mut mail, draft);
         return Ok(mail);
     }
     // No line of base64 or of a header looks like this.
     mail += "Content-Type: multipart/mixed; boundary=\"=_mochi\"\r\n\r\n--=_mochi\r\n";
-    content(&mut mail, "text/plain; charset=utf-8", &text);
+    words_of(&mut mail, draft);
     let mut size = 0;
     for file in &draft.files {
         let damaged = |_| Error::Failed(format!("“{}” could not be read.", file.name));
@@ -61,6 +59,22 @@ pub fn write(from: &str, draft: &Draft, original: Option<&Value>) -> Result<Stri
     }
     mail += "--=_mochi--\r\n";
     Ok(mail)
+}
+
+/// What the user wrote. With formatting it goes in both forms, the better one last (RFC 2046).
+fn words_of(mail: &mut String, draft: &Draft) {
+    let add = |mail: &mut String, kind, text: &str| {
+        let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+        content(mail, kind, &BASE64_STANDARD.encode(text));
+    };
+    if draft.html.is_empty() {
+        return add(mail, "text/plain; charset=utf-8", &draft.text);
+    }
+    *mail += "Content-Type: multipart/alternative; boundary=\"=_words\"\r\n\r\n--=_words\r\n";
+    add(mail, "text/plain; charset=utf-8", &draft.text);
+    *mail += "--=_words\r\n";
+    add(mail, "text/html; charset=utf-8", &draft.html);
+    *mail += "--=_words--\r\n";
 }
 
 fn content(mail: &mut String, kind: &str, base64: &str) {
@@ -270,6 +284,33 @@ mod tests {
         );
         let quoted = addresses(r#""S, \"M\"" <m@x.org>"#).unwrap();
         assert_eq!(quoted, [r#""S, \"M\"" <m@x.org>"#]);
+    }
+
+    #[test]
+    fn formatted_text_goes_in_both_forms() {
+        let mut draft = draft("a@x.org", "", "Hi");
+        draft.html = "<b>Hi</b>".into();
+        let mail = write("me@x.org", &draft, None).unwrap();
+        let part = |kind: &str, base64: &str| {
+            format!(
+                "--=_words\r\nContent-Type: text/{kind}; charset=utf-8\r\n\
+                 Content-Transfer-Encoding: base64\r\n\r\n{base64}\r\n"
+            )
+        };
+        let both = format!(
+            "Content-Type: multipart/alternative; boundary=\"=_words\"\r\n\r\n{}{}--=_words--\r\n",
+            part("plain", "SGk="),
+            part("html", "PGI+SGk8L2I+"),
+        );
+        assert!(mail.ends_with(&both), "{mail}");
+        draft.files = vec![Attached {
+            name: "a".into(),
+            kind: String::new(),
+            data: String::new(),
+            original: None,
+        }];
+        let mail = write("me@x.org", &draft, None).unwrap();
+        assert!(mail.contains(&format!("\r\n\r\n--=_mochi\r\n{both}--=_mochi\r\n")));
     }
 
     #[test]

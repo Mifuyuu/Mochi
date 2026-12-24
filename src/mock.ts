@@ -10,6 +10,7 @@ export type Mock = {
   bodies: Record<string, Body>;
   pageSize: number;
   notifications: boolean;
+  autostart: boolean;
   /** Commands that fail, and with what, at once or later. */
   failing: Record<string, Problem | Promise<Problem>>;
   /** Every command with its arguments, in order. */
@@ -70,6 +71,7 @@ export function start(changes: Partial<Mock> = {}): Mock {
     },
     pageSize: 50,
     notifications: true,
+    autostart: false,
     failing: {},
     calls: [],
     ...changes,
@@ -105,6 +107,10 @@ export function start(changes: Partial<Mock> = {}): Mock {
     notifications: () => mock.notifications,
     set_notifications: ({ on }) => {
       mock.notifications = on;
+    },
+    autostart: () => mock.autostart,
+    set_autostart: ({ on }) => {
+      mock.autostart = on;
     },
     set_account_notify: ({ account, notify }) => {
       mock.accounts = mock.accounts.map((one) => (one.id === account ? { ...one, notify } : one));

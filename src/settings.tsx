@@ -29,12 +29,16 @@ export function Settings(props: {
     queryKey: ["notifications"],
     queryFn: api.notifications,
   });
+  const autostart = useQuery<boolean, api.Problem>({
+    queryKey: ["autostart"],
+    queryFn: api.autostart,
+  });
   const change = useMutation<unknown, api.Problem, () => Promise<unknown>>({
     mutationFn: (save) => save(),
     onError: (problem) => toast.error(problem.message),
     // Shows what was saved in the end.
     onSettled: () =>
-      Promise.all([["notifications"], ["accounts"]].map((queryKey) => client.invalidateQueries({ queryKey }))),
+      Promise.all([["notifications"], ["autostart"], ["accounts"]].map((queryKey) => client.invalidateQueries({ queryKey }))),
   });
   const on = notifications.data ?? true;
   const [hidden, setHidden] = useState(isHidden);
@@ -44,7 +48,7 @@ export function Settings(props: {
       <div className="mx-auto flex max-w-2xl flex-col gap-8 p-8">
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <Section title="Notifications">
-          <Row title="Notify about new mail" note="Mochi looks for new mail every minute while it is open.">
+          <Row title="Notify about new mail" note="Mochi looks for new mail every minute, also while its window is closed.">
             <Switch
               aria-label="Notify about new mail"
               checked={on}
@@ -73,6 +77,22 @@ export function Settings(props: {
               <SignOut email={email} busy={props.signingOut !== null} onSignOut={() => props.onSignOut(id)} />
             </Row>
           ))}
+        </Section>
+        <Section title="Background">
+          <Row
+            title="Start with the computer"
+            note="Mochi then waits near the clock without its window. To quit, right-click its icon there."
+          >
+            <Switch
+              aria-label="Start with the computer"
+              checked={autostart.data ?? false}
+              disabled={autostart.data === undefined || change.isPending}
+              onCheckedChange={(on) => {
+                client.setQueryData(["autostart"], on);
+                change.mutate(() => api.setAutostart(on));
+              }}
+            />
+          </Row>
         </Section>
         <Section title="Mascot">
           <Row title="Show Mochi" note="It keeps you company while no message is open.">

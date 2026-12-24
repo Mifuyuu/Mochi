@@ -9,6 +9,7 @@ import type { Problem } from "./api";
 import { App } from "./app";
 import { type Mock, start } from "./mock";
 import { queries } from "./queries";
+import { asText } from "./rich-text";
 import { melt, squeak } from "./sound";
 
 vi.mock("./sound", () => ({ melt: vi.fn(), squeak: vi.fn() }));
@@ -35,6 +36,9 @@ beforeEach(() => {
   URL.createObjectURL = () => "blob:picture";
   URL.revokeObjectURL = () => {};
   Element.prototype.scrollIntoView = () => {};
+  // jsdom cannot format text.
+  document.execCommand = vi.fn(() => true);
+  document.queryCommandState = () => false;
   Element.prototype.getAnimations = () => [];
   Element.prototype.animate = vi.fn(() => ({ cancel() {} }) as Animation);
 });
@@ -181,6 +185,17 @@ test("notifications are chosen for all accounts and for each", async () => {
   expect(calls("set_account_notify")).toEqual([{ account: 2, notify: false }]);
   await user.click(await button(/^Inbox/));
   await message(/Three new mochi/);
+});
+
+test("starting with the computer is chosen in the settings", async () => {
+  const { mock, user } = open();
+  await user.click(await button("Settings"));
+  const toggle = await screen.findByRole("switch", { name: "Start with the computer" });
+  await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false));
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  await user.click(toggle);
+  await waitFor(() => expect(mock.autostart).toBe(true));
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
 });
 
 test("new mail joins the list, and its notification opens it", async () => {
@@ -352,11 +367,14 @@ test("a message is written and sent", async () => {
   const form = within(await screen.findByRole("dialog", { name: "New message" }));
   const send = form.getByRole("button", { name: "Send" });
   expect(send.hasAttribute("disabled")).toBe(true);
+  await user.click(form.getByRole("button", { name: "Make larger" }));
+  await user.click(form.getByRole("button", { name: "Make smaller" }));
   await user.type(form.getByLabelText("To"), "mali");
   await user.click(form.getByRole("button", { name: "Cc and Bcc" }));
   await user.type(form.getByLabelText("Bcc"), "b@example.com");
   await user.type(form.getByLabelText("Subject"), "สวัสดี");
-  await user.type(form.getByLabelText("Message"), "Hi{Enter}Me");
+  // As browsers do it, but jsdom does not.
+  fireEvent.input(form.getByLabelText("Message"), { target: { innerHTML: "Hi<div>Me</div>" } });
 
   // Nothing is lost if it fails, or if the window is closed.
   mock.failing.send = { signedOut: false, message: "“mali” is not an email address." };
@@ -371,7 +389,7 @@ test("a message is written and sent", async () => {
   await screen.findByText("Sent", { selector: "[data-title]" });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(localStorage.length).toBe(0);
-  const draft = { to: "mali@example.com", cc: "", bcc: "b@example.com", subject: "สวัสดี", text: "Hi\nMe", answers: null, files: [] };
+  const draft = { to: "mali@example.com", cc: "", bcc: "b@example.com", subject: "สวัสดี", text: "Hi\nMe", html: "", answers: null, files: [] };
   expect(calls("send")).toHaveLength(1);
   expect(again.calls("send")).toEqual([{ account: 1, draft }]);
 });
@@ -382,18 +400,19 @@ test("a reply quotes the message, and is discarded only after a question", async
   await user.click(await button("Reply all"));
   const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
   await screen.findByRole("dialog", { name: "Reply" });
+  const written = () => asText(field("Message").innerHTML);
   expect(field("To").value).toBe("Mali Suwan <mali@example.com>");
   expect(field("Cc").value).toBe("Nok <nok@example.com>");
   expect(field("Subject").value).toBe("Re: ไปเชียงใหม่กันไหม");
-  expect(field("Message").value).toMatch(/^\n\nOn .*, Mali Suwan <mali@example.com> wrote:\n> จอง/);
+  expect(written()).toMatch(/^\n\nOn .*, Mali Suwan <mali@example.com> wrote:\n> จอง/);
   // Ready to write above it.
   expect(document.activeElement).toBe(field("Message"));
   await user.keyboard("OK");
-  expect(field("Message").value).toMatch(/^OK\n/);
+  expect(written()).toMatch(/^OK\n/);
 
   // A second one does not take its place.
   await user.click(await button("New message"));
-  expect(field("Message").value).toMatch(/^OK/);
+  expect(written()).toMatch(/^OK/);
   await user.click(await button("Discard"));
   await user.click(await button("Keep writing"));
   await user.click(await button("Send"));
@@ -416,9 +435,10 @@ test("a message is forwarded with its files", async () => {
   await user.keyboard("f");
   const form = within(await screen.findByRole("dialog", { name: "Forward" }));
   const field = (name: string) => form.getByLabelText<HTMLInputElement>(name);
+  const written = asText(field("Message").innerHTML);
   expect(document.activeElement).toBe(field("To"));
   expect(field("Subject").value).toBe("Fwd: ไปเชียงใหม่กันไหม");
-  expect(field("Message").value).toMatch(/^\n\n-+ Forwarded message -+\nFrom: Mali Suwan <mali@example.com>\nDate: .*\nSubject: ไปเชียงใหม่กันไหม\nTo: me@example.com\nCc: Nok <nok@example.com>\n\nจองที่พัก/);
+  expect(written).toMatch(/^\n\n-+ Forwarded message -+\nFrom: Mali Suwan <mali@example.com>\nDate: .*\nSubject: ไปเชียงใหม่กันไหม\nTo: me@example.com\nCc: Nok <nok@example.com>\n\nจองที่พัก/);
   // The picture of the text goes along too.
   form.getByText("ห้องพัก.jpg");
   await user.click(form.getByRole("button", { name: "Remove แผนที่.png" }));

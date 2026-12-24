@@ -17,6 +17,7 @@ import { type Beginning, Composer, forget, kept as keptDraft, type Writing } fro
 import { MessageList } from "./message-list";
 import { Mochi } from "./mochi";
 import { Reader } from "./reader";
+import { asHtml } from "./rich-text";
 import { Search } from "./search";
 import { Settings } from "./settings";
 import { useShortcuts } from "./shortcuts";
@@ -149,7 +150,11 @@ function Mail(props: {
   const sender = props.accounts.find(({ id }) => id === draft?.account);
   const write = (draft: Beginning) => {
     if (sender) toast("Send or discard the message you are writing first.");
-    else setDraft({ files: [], ...draft, account, start: draft.text });
+    else {
+      const { text, ...others } = draft;
+      const html = asHtml(text);
+      setDraft({ files: [], ...others, account, html, start: html });
+    }
   };
   const compose = () => write({ title: "New message", to: "", cc: "", bcc: "", subject: "", text: "", answers: null });
   useShortcuts({ "ctrl+n": compose });
