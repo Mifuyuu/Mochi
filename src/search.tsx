@@ -2,6 +2,7 @@ import { Search as Glass, X } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { useShortcuts } from "./shortcuts";
+import { Tip } from "./tip";
 
 /** Gmail does the search, so its operators work too, such as `from:mali has:attachment`. */
 export function Search(props: {
@@ -45,18 +46,19 @@ export function Search(props: {
         className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
       />
       {text && (
-        <button
-          type="button"
-          aria-label="Clear search"
-          title="Clear search"
-          onClick={() => {
-            clear();
-            input.current!.focus();
-          }}
-          className="grid size-6 place-items-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-3.5"
-        >
-          <X />
-        </button>
+        <Tip text="Clear search">
+          <button
+            type="button"
+            aria-label="Clear search"
+            onClick={() => {
+              clear();
+              input.current!.focus();
+            }}
+            className="grid size-6 place-items-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-3.5"
+          >
+            <X />
+          </button>
+        </Tip>
       )}
     </form>
   );

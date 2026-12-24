@@ -159,8 +159,12 @@ impl Store {
 
     /// Removes the account with all of its mail.
     pub fn remove_account(&self, account: AccountId) -> Result<()> {
-        self.db()
-            .execute("DELETE FROM account WHERE id = ?1", [account])?;
+        let db = self.db();
+        db.execute("DELETE FROM account WHERE id = ?1", [account])?;
+        // What was deleted would otherwise stay in the file. The account is gone even if this fails.
+        if let Err(problem) = db.execute_batch("VACUUM") {
+            eprintln!("could not clear what was deleted: {problem}");
+        }
         Ok(())
     }
 
@@ -589,6 +593,11 @@ mod tests {
         // Without the key, only what comes again from Gmail and the draft are gone.
         let store = open(2).unwrap();
         assert!(store.messages(1, Folder::Inbox).unwrap().is_empty());
+        // Nothing of an account that was removed stays in the file.
+        let account = store.add_account("gone@example.com").unwrap();
+        store.remove_account(account).unwrap();
+        let file = std::fs::read(&path).unwrap();
+        assert!(!file.windows(5).any(|part| part == b"gone@"));
         assert_eq!(store.draft().unwrap(), None);
         assert_eq!(store.accounts().unwrap().len(), 1);
         drop(store);

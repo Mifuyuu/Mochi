@@ -18,6 +18,7 @@ import { Button } from "./components/ui/button";
 import { Editor } from "./editor";
 import { fileSize } from "./format";
 import { cn } from "./lib/utils";
+import { Tip } from "./tip";
 import { asHtml, outgoing } from "./rich-text";
 
 /**
@@ -158,27 +159,29 @@ export function Composer(props: {
       <header className="flex items-center gap-2 border-b py-2 pr-2 pl-4">
         <h2 className="text-sm font-medium">{title}</h2>
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">from {props.from}</span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={large ? "Make smaller" : "Make larger"}
-          title={large ? "Make smaller" : "Make larger"}
-          // The caret stays in the text.
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => setLarge(!large)}
-        >
-          <Resize />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Discard"
-          title="Discard"
-          disabled={sending.isPending}
-          onClick={() => (written ? setAsking(true) : close())}
-        >
-          <X />
-        </Button>
+        <Tip text={large ? "Make smaller" : "Make larger"}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={large ? "Make smaller" : "Make larger"}
+            // The caret stays in the text.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => setLarge(!large)}
+          >
+            <Resize />
+          </Button>
+        </Tip>
+        <Tip text="Discard">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Discard"
+            disabled={sending.isPending}
+            onClick={() => (written ? setAsking(true) : close())}
+          >
+            <X />
+          </Button>
+        </Tip>
       </header>
       <form
         className="flex min-h-0 flex-1 flex-col"
@@ -261,17 +264,18 @@ export function Composer(props: {
               event.target.value = "";
             }}
           />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Attach files"
-            title="Attach files"
-            disabled={sending.isPending}
-            onClick={() => picker.current!.click()}
-          >
-            <Paperclip />
-          </Button>
+          <Tip text="Attach files">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Attach files"
+              disabled={sending.isPending}
+              onClick={() => picker.current!.click()}
+            >
+              <Paperclip />
+            </Button>
+          </Tip>
           {problem && (
             <p role="alert" className="min-w-0 flex-1 text-xs break-words text-destructive">
               {problem}

@@ -15,6 +15,7 @@ import { names, shortDate } from "./format";
 import { cn } from "./lib/utils";
 import { useShortcuts } from "./shortcuts";
 import { Failed, Waiting } from "./states";
+import { Tip } from "./tip";
 import { IMPORTANT, Tool } from "./tool";
 
 export function MessageList(props: {
@@ -114,17 +115,18 @@ export function MessageList(props: {
     <section className="flex w-[330px] shrink-0 flex-col border-r">
       <div className="relative flex h-15 shrink-0 items-center gap-1 pt-1 pr-3 pl-10">
         {all.length > 0 && (
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={some && (chosen.length === all.length || "mixed")}
-            aria-label="Select all"
-            title="Select all that are shown (Ctrl+A)"
-            onClick={chosen.length === all.length ? pickNone : pickAll}
-            className="absolute left-3 rounded outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            <Tick on={some} partly={chosen.length < all.length} />
-          </button>
+          <Tip text="Select all that are shown" keys="Ctrl+A">
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={some && (chosen.length === all.length || "mixed")}
+              aria-label="Select all"
+              onClick={chosen.length === all.length ? pickNone : pickAll}
+              className="absolute left-3 rounded outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              <Tick on={some} partly={chosen.length < all.length} />
+            </button>
+          </Tip>
         )}
         {some ? (
           <div role="toolbar" aria-label="Selected messages" className="flex min-w-0 flex-1 items-center">
@@ -153,16 +155,17 @@ export function MessageList(props: {
                 onClick={() => props.onChange(all, { unread: false })}
               />
             )}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Refresh"
-              title="Refresh"
-              disabled={props.busy}
-              onClick={props.onRefresh}
-            >
-              <RefreshCw className={cn(props.busy && "animate-spin")} />
-            </Button>
+            <Tip text="Refresh">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Refresh"
+                disabled={props.busy}
+                onClick={props.onRefresh}
+              >
+                <RefreshCw className={cn(props.busy && "animate-spin")} />
+              </Button>
+            </Tip>
           </>
         )}
       </div>
@@ -314,23 +317,24 @@ function Row(props: {
         props.aimed && "ring-2 ring-ring/50 ring-inset",
       )}
     >
-      <span
-        title="Select"
-        onClick={(event) => {
-          event.stopPropagation();
-          props.onPick(event, true);
-        }}
-        className="absolute inset-y-0 left-0 flex w-10 justify-center pt-3"
-      >
-        <Tick on={props.picked} className={cn(!props.picking && "hidden group-hover/row:grid")} />
-        {message.unread && (
-          <span
-            role="img"
-            aria-label="Unread"
-            className={cn("mt-1 size-2 rounded-full bg-primary group-hover/row:hidden", props.picking && "hidden")}
-          />
-        )}
-      </span>
+      <Tip text="Select">
+        <span
+          onClick={(event) => {
+            event.stopPropagation();
+            props.onPick(event, true);
+          }}
+          className="absolute inset-y-0 left-0 flex w-10 justify-center pt-3"
+        >
+          <Tick on={props.picked} className={cn(!props.picking && "hidden group-hover/row:grid")} />
+          {message.unread && (
+            <span
+              role="img"
+              aria-label="Unread"
+              className={cn("mt-1 size-2 rounded-full bg-primary group-hover/row:hidden", props.picking && "hidden")}
+            />
+          )}
+        </span>
+      </Tip>
       <div className="flex items-center gap-1.5">
         <span className={cn("flex-1 truncate text-sm", message.unread && "font-semibold")}>{who}</span>
         {message.important && (

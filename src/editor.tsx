@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "./components/ui/button";
 import { webAddress } from "./html";
 import { clean } from "./rich-text";
+import { Tip } from "./tip";
 
 const key = /mac/i.test(navigator.userAgent) ? "⌘" : "Ctrl+";
 const COMMANDS: [name: string, command: string, icon: LucideIcon, shortcut?: string][] = [
@@ -157,21 +158,21 @@ export function Editor(props: {
           />
         ) : (
           COMMANDS.map(([name, command, Icon, shortcut]) => (
-            <Button
-              key={command}
-              type="button"
-              variant={active.includes(command) ? "secondary" : "ghost"}
-              size="icon-sm"
-              aria-label={name}
-              title={shortcut ? `${name} (${key}${shortcut})` : name}
-              aria-pressed={command === "removeFormat" ? undefined : active.includes(command)}
-              disabled={props.disabled}
-              // The text keeps its selection.
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => run(command)}
-            >
-              <Icon />
-            </Button>
+            <Tip key={command} text={name} keys={shortcut && `${key}${shortcut}`}>
+              <Button
+                type="button"
+                variant={active.includes(command) ? "secondary" : "ghost"}
+                size="icon-sm"
+                aria-label={name}
+                aria-pressed={command === "removeFormat" ? undefined : active.includes(command)}
+                disabled={props.disabled}
+                // The text keeps its selection.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => run(command)}
+              >
+                <Icon />
+              </Button>
+            </Tip>
           ))
         )}
       </div>

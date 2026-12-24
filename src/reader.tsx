@@ -22,6 +22,7 @@ import { safeHtml, shownText, splitLinks, webAddress } from "./html";
 import { brandOf } from "./queries";
 import { useShortcuts } from "./shortcuts";
 import { Failed, Waiting } from "./states";
+import { Tip } from "./tip";
 import { IMPORTANT, Tool } from "./tool";
 
 type Props = {
@@ -176,9 +177,11 @@ export function Reader({ account, own, message, sent, onRead, onChange, onWrite,
             <div className="flex items-center gap-1">
               <p className="truncate font-medium">{message.from}</p>
               {owns && (
-                <span role="img" aria-label={owns} title={owns}>
-                  <BadgeCheck className="size-4.5 fill-blue-500 text-background" />
-                </span>
+                <Tip text={owns}>
+                  <span role="img" aria-label={owns}>
+                    <BadgeCheck className="size-4.5 fill-blue-500 text-background" />
+                  </span>
+                </Tip>
               )}
             </div>
             <p className="truncate text-xs text-muted-foreground">To {message.to}</p>
@@ -242,18 +245,19 @@ function SaveFile({ account, id, file }: { account: number; id: string; file: ap
     onError: (problem) => toast.error(problem.message),
   });
   return (
-    <Button
-      variant="outline"
-      size="sm"
-      className="max-w-full"
-      title={`Save ${file.name}`}
-      disabled={saving.isPending}
-      onClick={() => saving.mutate()}
-    >
-      {saving.isPending ? <Loader2 className="animate-spin" /> : <Download />}
-      <span className="truncate">{file.name}</span>
-      <span className="text-xs font-normal text-muted-foreground">{fileSize(file.size)}</span>
-    </Button>
+    <Tip text={`Save ${file.name}`}>
+      <Button
+        variant="outline"
+        size="sm"
+        className="max-w-full"
+        disabled={saving.isPending}
+        onClick={() => saving.mutate()}
+      >
+        {saving.isPending ? <Loader2 className="animate-spin" /> : <Download />}
+        <span className="truncate">{file.name}</span>
+        <span className="text-xs font-normal text-muted-foreground">{fileSize(file.size)}</span>
+      </Button>
+    </Tip>
   );
 }
 
@@ -389,6 +393,8 @@ function HtmlBody({ account, id, spam, body, onLink }: ContentProps) {
       const address = webAddress(link.getAttribute("href") ?? "");
       if (address && event.type === "click") follow.current(address, link.textContent ?? "");
     };
+    const noMenu = (event: Event) => event.preventDefault();
+    document.addEventListener("contextmenu", noMenu);
     document.addEventListener("click", click);
     document.addEventListener("auxclick", click);
     // What is pressed in the frame does not reach the app. Ctrl+A selects the text of the message.
@@ -398,6 +404,7 @@ function HtmlBody({ account, id, spam, body, onLink }: ContentProps) {
     };
     document.addEventListener("keydown", press);
     return () => {
+      document.removeEventListener("contextmenu", noMenu);
       document.removeEventListener("click", click);
       document.removeEventListener("auxclick", click);
       document.removeEventListener("keydown", press);

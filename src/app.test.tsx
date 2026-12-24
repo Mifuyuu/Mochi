@@ -36,6 +36,7 @@ beforeEach(() => {
   URL.createObjectURL = () => "blob:picture";
   URL.revokeObjectURL = () => {};
   Element.prototype.scrollIntoView = () => {};
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   // jsdom cannot format text.
   document.execCommand = vi.fn(() => true);
   document.queryCommandState = () => false;
@@ -65,6 +66,8 @@ const button = (name: string | RegExp) => screen.findByRole("button", { name });
 /** Above the open message. */
 const tool = async (name: string) => within(await screen.findByRole("article")).getByRole("button", { name });
 const message = (name: RegExp) => screen.findByRole("option", { name });
+/** Where a message in the list is selected. */
+const tick = (row: HTMLElement) => row.querySelector("[data-slot=tooltip-trigger]")!;
 
 test("the first account is added with Google", async () => {
   const { calls, user } = open({ accounts: [] });
@@ -407,12 +410,12 @@ test("several messages are selected and changed at once", async () => {
   await message(/Your bill/);
 
   // From one to another with Shift, and the tick takes one out again.
-  await user.click(within(rows()[0]!).getByTitle("Select"));
+  await user.click(tick(rows()[0]!));
   await user.keyboard("{Shift>}");
   await user.click(rows()[3]!);
   await user.keyboard("{/Shift}");
   await screen.findByText("4 selected");
-  await user.click(within(rows()[3]!).getByTitle("Select"));
+  await user.click(tick(rows()[3]!));
   await user.click(within(screen.getByRole("toolbar")).getByRole("button", { name: "Star" }));
   // Only those without one get a star.
   await waitFor(() => expect(calls("change").at(-1)).toMatchObject({ ids: ["trip", "news"], change: { starred: true } }));
@@ -451,8 +454,8 @@ test("a right-click offers what can be done with a message, or with all that are
   await waitFor(() => expect(calls("change")).toEqual([{ account: 1, ids: ["bill"], change: { starred: false } }]));
   expect(calls("body")).toEqual([]);
 
-  await user.click(within(await message(/Three new mochi/)).getByTitle("Select"));
-  await user.click(within(await message(/เชียงใหม่/)).getByTitle("Select"));
+  await user.click(tick(await message(/Three new mochi/)));
+  await user.click(tick(await message(/เชียงใหม่/)));
   // Another one than the selected is meant alone.
   fireEvent.contextMenu(await message(/Your bill/));
   await user.click(await item("Delete"));
@@ -480,6 +483,23 @@ test("a sender with a verified logo has a badge, but not in spam", async () => {
   await tool("Not spam");
   expect(screen.queryByRole("img", { name: badge })).toBeNull();
   expect(calls("brand")).toHaveLength(1);
+});
+
+test("the menu of the browser stays away, and words show at what the pointer rests on", async () => {
+  const { user } = open();
+  // It is false if something kept the browser from its own part.
+  expect(fireEvent.contextMenu(await button("Settings"))).toBe(false);
+  expect(fireEvent.contextMenu(screen.getByPlaceholderText(/^Search/))).toBe(false);
+  await user.click(await message(/Three new mochi/));
+  const frame = (await screen.findByTitle("Message")) as HTMLIFrameElement;
+  fireEvent.load(frame);
+  await waitFor(() => expect(fireEvent.contextMenu(frame.contentDocument!.body)).toBe(false));
+
+  await user.hover(await tool("Archive"));
+  expect((await screen.findByRole("tooltip")).textContent).toBe("ArchiveE");
+  await user.unhover(await tool("Archive"));
+  await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+  expect(document.querySelectorAll("[title]:not(iframe)")).toHaveLength(0);
 });
 
 test("undoing puts back what each message was", async () => {

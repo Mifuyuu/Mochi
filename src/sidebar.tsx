@@ -5,6 +5,7 @@ import { AccountPicture } from "./account-picture";
 import type { Account, Folder } from "./api";
 import { Button } from "./components/ui/button";
 import { cn } from "./lib/utils";
+import { Tip } from "./tip";
 
 export const FOLDERS: Record<Folder, { name: string; icon: LucideIcon; note?: string }> = {
   inbox: { name: "Inbox", icon: Inbox },
@@ -28,17 +29,18 @@ function Item(props: {
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      onClick={props.onClick}
-      title={props.title}
-      aria-current={props.current || undefined}
-      className={cn(ITEM, props.current && "bg-sidebar-accent font-medium [&_svg]:text-foreground")}
-    >
-      {props.icon}
-      <span className="min-w-0 flex-1 truncate">{props.children}</span>
-      {props.badge && <span className="text-xs text-muted-foreground">{props.badge}</span>}
-    </button>
+    <Tip text={props.title} side="right">
+      <button
+        type="button"
+        onClick={props.onClick}
+        aria-current={props.current || undefined}
+        className={cn(ITEM, props.current && "bg-sidebar-accent font-medium [&_svg]:text-foreground")}
+      >
+        {props.icon}
+        <span className="min-w-0 flex-1 truncate">{props.children}</span>
+        {props.badge && <span className="text-xs text-muted-foreground">{props.badge}</span>}
+      </button>
+    </Tip>
   );
 }
 

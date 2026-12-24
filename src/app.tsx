@@ -13,6 +13,7 @@ import { Toaster, toast } from "sonner";
 import * as api from "./api";
 import google from "../assets/google.png";
 import { Button } from "./components/ui/button";
+import { TooltipProvider } from "./components/ui/tooltip";
 import { type Beginning, Composer, forget, kept as keptDraft, loadDraft, type Writing } from "./composer";
 import { MessageList } from "./message-list";
 import { Mochi } from "./mochi";
@@ -32,14 +33,22 @@ type Place = api.Folder | "search";
 
 export function App() {
   const [middle, setMiddle] = useState<HTMLElement | null>(null);
+  // The menu of the browser, with things such as “Reload”. Mochi has its own where one is of use.
+  useEffect(() => {
+    const noMenu = (event: Event) => event.preventDefault();
+    window.addEventListener("contextmenu", noMenu);
+    return () => window.removeEventListener("contextmenu", noMenu);
+  }, []);
   return (
-    <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-      <TitleBar onMiddle={setMiddle} />
-      <main className="flex min-h-0 flex-1">
-        <Accounts titleBar={middle} />
-      </main>
-      <Toaster theme="system" position="bottom-right" closeButton />
-    </div>
+    <TooltipProvider delayDuration={500} disableHoverableContent>
+      <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
+        <TitleBar onMiddle={setMiddle} />
+        <main className="flex min-h-0 flex-1">
+          <Accounts titleBar={middle} />
+        </main>
+        <Toaster theme="system" position="bottom-right" closeButton />
+      </div>
+    </TooltipProvider>
   );
 }
 

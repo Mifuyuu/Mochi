@@ -4,6 +4,7 @@ import { type ComponentProps, useEffect, useState } from "react";
 
 import { cn } from "./lib/utils";
 import { Logo } from "./mochi";
+import { Tip } from "./tip";
 
 function useMaximized() {
   const [maximized, setMaximized] = useState(false);
@@ -18,15 +19,16 @@ function useMaximized() {
 
 function WindowButton({ className, ...props }: ComponentProps<"button"> & { "aria-label": string }) {
   return (
-    <button
-      type="button"
-      title={props["aria-label"]}
-      className={cn(
-        "grid h-7 w-9.5 place-items-center rounded-full outline-none hover:bg-foreground/8 active:bg-foreground/15 focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-3.5",
-        className,
-      )}
-      {...props}
-    />
+    <Tip text={props["aria-label"]}>
+      <button
+        type="button"
+        className={cn(
+          "grid h-7 w-9.5 place-items-center rounded-full outline-none hover:bg-foreground/8 active:bg-foreground/15 focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-3.5",
+          className,
+        )}
+        {...props}
+      />
+    </Tip>
   );
 }
 

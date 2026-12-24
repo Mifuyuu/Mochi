@@ -272,7 +272,7 @@ Phases A to D are complete on Windows 11, first with CPUI and since 2026-12-24 w
 Working on it:
 - Run with `npx tauri dev`. Build with `npx tauri build --no-bundle`, which writes `src-tauri/target/release/mochi.exe`, or with `--bundles nsis` for the installer too. A running `mochi.exe` must be quit first, from its icon near the clock.
 - `npm run dev -- --mode mock` shows the interface with made-up mail at http://localhost:1420, in any browser. `#welcome` shows it without an account and `#read` with everything read.
-- Test with `npm test` (43 tests) and, in `src-tauri`, `cargo test` (45 tests, and two that need `-- --ignored`: one shows a real notification, one asks the internet for real logos). All pass; `cargo fmt --check`, `cargo clippy` and `tsc` are clean.
+- Test with `npm test` (44 tests) and, in `src-tauri`, `cargo test` (45 tests, and two that need `-- --ignored`: one shows a real notification, one asks the internet for real logos). All pass; `cargo fmt --check`, `cargo clippy` and `tsc` are clean.
 - The CPUI version is in `backup/cpui-2026-12-24`, with its program.
 - GitHub checks the libraries in `package-lock.json` and `Cargo.lock` against known vulnerabilities (Dependabot alerts, on since 2026-12-24). It only warns, and changes nothing by itself.
 
@@ -301,6 +301,7 @@ Rust, in `src-tauri/src`:
 
 Interface, in `src`:
 - shadcn/ui with its default neutral colors. The theme is chosen in Settings under “Appearance”: System, which it is at first, Dark or Light. Rust sets it on the window and saves it, and CSS follows with `prefers-color-scheme`. Meanwhile a band of light with waves goes over the window (`sweep.ts` paints it with few pixels, which the browser smooths; `sweep.css`), but not for those who asked their system for less motion. The look is after the one in OpenBot, whose license does not allow its code here, so none of it was used.
+- The menu of the browser is turned off everywhere, also in text fields and in messages, as the user chose; copying and pasting there is done with the keys. What a button does is told by `tip.tsx`, never by `title`, which the browser would show in its own way.
 - The title bar and window buttons are drawn by the app. Minimize, maximize, restore and close are used through Tauri.
 - Saved messages show while a folder loads. If loading fails, the error shows instead, as offline use is not a goal. The next page loads when the end of the list comes into view.
 - On Windows, WebView2 draws shapes without the graphics card (`BROWSER` in `main.rs`), as their edges were jagged on screens at 100 %.
