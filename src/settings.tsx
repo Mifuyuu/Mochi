@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type LucideIcon, Monitor, Moon, Sun } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
+import { AccountPicture } from "./account-picture";
 import * as api from "./api";
 import {
   AlertDialog,
@@ -17,12 +19,20 @@ import {
 import { Button } from "./components/ui/button";
 import { Switch } from "./components/ui/switch";
 import { hide, isHidden } from "./mochi";
+import { sweep } from "./sweep";
+
+const THEMES: [api.Theme, string, LucideIcon][] = [
+  ["system", "System", Monitor],
+  ["dark", "Dark", Moon],
+  ["light", "Light", Sun],
+];
 
 export function Settings(props: {
   accounts: api.Account[];
   /** The account that is being signed out. */
   signingOut: number | null;
   onSignOut: (account: number) => void;
+  onSignIn: (email: string) => void;
 }) {
   const client = useQueryClient();
   const notifications = useQuery<boolean, api.Problem>({
@@ -33,12 +43,16 @@ export function Settings(props: {
     queryKey: ["autostart"],
     queryFn: api.autostart,
   });
+  const theme = useQuery<api.Theme, api.Problem>({ queryKey: ["theme"], queryFn: api.theme });
+  const pictures = useQuery<boolean, api.Problem>({ queryKey: ["pictures"], queryFn: api.pictures });
   const change = useMutation<unknown, api.Problem, () => Promise<unknown>>({
     mutationFn: (save) => save(),
     onError: (problem) => toast.error(problem.message),
     // Shows what was saved in the end.
     onSettled: () =>
-      Promise.all([["notifications"], ["autostart"], ["accounts"]].map((queryKey) => client.invalidateQueries({ queryKey }))),
+      Promise.all(
+        [["notifications"], ["autostart"], ["pictures"], ["theme"], ["accounts"]].map((queryKey) => client.invalidateQueries({ queryKey })),
+      ),
   });
   const on = notifications.data ?? true;
   const [hidden, setHidden] = useState(isHidden);
@@ -47,6 +61,32 @@ export function Settings(props: {
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-2xl flex-col gap-8 p-8">
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+        <Section title="Appearance">
+          <Row title="Theme" note="System follows what you chose for your computer.">
+            <div role="radiogroup" aria-label="Theme" className="flex rounded-lg bg-muted p-0.5">
+              {THEMES.map(([value, name, Icon]) => (
+                <label
+                  key={value}
+                  className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground has-checked:bg-background has-checked:text-foreground has-checked:shadow-sm has-focus-visible:ring-3 has-focus-visible:ring-ring/50 dark:has-checked:bg-input"
+                >
+                  <input
+                    type="radio"
+                    name="theme"
+                    className="sr-only"
+                    checked={theme.data === value}
+                    disabled={theme.data === undefined || change.isPending}
+                    onChange={() => {
+                      client.setQueryData(["theme"], value);
+                      change.mutate(() => sweep(() => api.setTheme(value), value === "system" ? undefined : value === "dark"));
+                    }}
+                  />
+                  <Icon className="size-3.5" />
+                  {name}
+                </label>
+              ))}
+            </div>
+          </Row>
+        </Section>
         <Section title="Notifications">
           <Row title="Notify about new mail" note="Mochi looks for new mail every minute, also while its window is closed.">
             <Switch
@@ -61,22 +101,61 @@ export function Settings(props: {
           </Row>
         </Section>
         <Section title="Accounts">
-          {props.accounts.map(({ id, email, notify }) => (
-            <Row key={id} title={email} note={!on || !notify ? "No notifications" : "Notifies about new mail"}>
-              <Switch
-                aria-label={`Notify about ${email}`}
-                checked={notify}
-                disabled={!on || change.isPending}
-                onCheckedChange={(notify) => {
-                  client.setQueryData<api.Account[]>(["accounts"], (accounts) =>
-                    accounts?.map((account) => (account.id === id ? { ...account, notify } : account)),
-                  );
-                  change.mutate(() => api.setAccountNotify(id, notify));
-                }}
-              />
-              <SignOut email={email} busy={props.signingOut !== null} onSignOut={() => props.onSignOut(id)} />
-            </Row>
-          ))}
+          {props.accounts.map((account) => {
+            const { id, email, name, notify } = account;
+            return (
+              <Row
+                key={id}
+                icon={<AccountPicture account={account} className="size-10 text-base" />}
+                title={name || email}
+                note={
+                  name ? (
+                    email
+                  ) : (
+                    <button
+                      type="button"
+                      className="rounded underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                      onClick={() => props.onSignIn(email)}
+                    >
+                      Sign in again to show its name and picture
+                    </button>
+                  )
+                }
+              >
+                <span aria-hidden className="-mr-2 text-xs text-muted-foreground">
+                  Notify
+                </span>
+                <Switch
+                  aria-label={`Notify about ${email}`}
+                  checked={notify}
+                  disabled={!on || change.isPending}
+                  onCheckedChange={(notify) => {
+                    client.setQueryData<api.Account[]>(["accounts"], (accounts) =>
+                      accounts?.map((account) => (account.id === id ? { ...account, notify } : account)),
+                    );
+                    change.mutate(() => api.setAccountNotify(id, notify));
+                  }}
+                />
+                <SignOut email={email} busy={props.signingOut !== null} onSignOut={() => props.onSignOut(id)} />
+              </Row>
+            );
+          })}
+        </Section>
+        <Section title="Messages">
+          <Row
+            title="Always show pictures from the web"
+            note="Senders can then tell that you opened their message. Otherwise you choose for each message."
+          >
+            <Switch
+              aria-label="Always show pictures from the web"
+              checked={pictures.data ?? false}
+              disabled={pictures.data === undefined || change.isPending}
+              onCheckedChange={(on) => {
+                client.setQueryData(["pictures"], on);
+                change.mutate(() => api.setPictures(on));
+              }}
+            />
+          </Row>
         </Section>
         <Section title="Background">
           <Row
@@ -120,12 +199,14 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Row({ title, note, children }: { title: string; note: string; children: ReactNode }) {
+function Row(props: { icon?: ReactNode; title: string; note: ReactNode; children: ReactNode }) {
+  const { icon, title, note, children } = props;
   return (
     <div className="flex items-center gap-4 p-4">
+      {icon}
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{title}</p>
-        <p className="text-xs text-muted-foreground">{note}</p>
+        <p className="text-xs break-words text-muted-foreground">{note}</p>
       </div>
       {children}
     </div>

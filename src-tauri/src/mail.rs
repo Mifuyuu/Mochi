@@ -11,8 +11,20 @@ pub type MessageId = String;
 pub struct Account {
     pub id: AccountId,
     pub email: String,
+    /// Empty if the user did not allow Mochi to see it, or signed in before it asked.
+    pub name: String,
+    /// As a `data:` address, or empty.
+    pub picture: String,
     /// Whether new mail may show a notification.
     pub notify: bool,
+}
+
+/// Who signed in. The name and picture are as in [`Account`].
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Profile {
+    pub email: String,
+    pub name: String,
+    pub picture: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
@@ -20,16 +32,24 @@ pub struct Account {
 pub enum Folder {
     Inbox,
     Starred,
+    Important,
     Sent,
+    Archive,
+    Spam,
+    Trash,
 }
 
 impl Folder {
-    /// Gmail's label, also the name in the database.
+    /// Gmail's label, also the name in the database. Gmail has none for the archive.
     pub fn label(self) -> &'static str {
         match self {
             Folder::Inbox => "INBOX",
             Folder::Starred => "STARRED",
+            Folder::Important => "IMPORTANT",
             Folder::Sent => "SENT",
+            Folder::Archive => "ARCHIVE",
+            Folder::Spam => "SPAM",
+            Folder::Trash => "TRASH",
         }
     }
 }
@@ -40,6 +60,8 @@ pub struct Message {
     pub id: MessageId,
     /// As in the message, such as `Mali <mali@example.com>`.
     pub from: String,
+    /// The domain of the sender, if it is proven. See [`crate::brand::domain`]. Not saved.
+    pub domain: Option<String>,
     pub to: String,
     pub subject: String,
     pub preview: String,
@@ -47,18 +69,25 @@ pub struct Message {
     pub received: i64,
     pub unread: bool,
     pub starred: bool,
+    /// Gmail marks some by itself.
+    pub important: bool,
     pub inbox: bool,
+    pub spam: bool,
     pub trashed: bool,
 }
 
 impl Message {
     pub fn is_in(&self, folder: Folder) -> bool {
-        !self.trashed
-            && match folder {
-                Folder::Inbox => self.inbox,
-                Folder::Starred => self.starred,
-                Folder::Sent => true,
-            }
+        match folder {
+            Folder::Trash => self.trashed,
+            Folder::Spam => self.spam && !self.trashed,
+            _ if self.trashed || self.spam => false,
+            Folder::Inbox => self.inbox,
+            Folder::Starred => self.starred,
+            Folder::Important => self.important,
+            Folder::Sent => true,
+            Folder::Archive => !self.inbox,
+        }
     }
 }
 
@@ -68,7 +97,9 @@ impl Message {
 pub struct Change {
     pub unread: Option<bool>,
     pub starred: Option<bool>,
+    pub important: Option<bool>,
     pub inbox: Option<bool>,
+    pub spam: Option<bool>,
     pub trashed: Option<bool>,
 }
 
@@ -76,7 +107,9 @@ impl Change {
     pub fn apply(self, message: &mut Message) {
         message.unread = self.unread.unwrap_or(message.unread);
         message.starred = self.starred.unwrap_or(message.starred);
+        message.important = self.important.unwrap_or(message.important);
         message.inbox = self.inbox.unwrap_or(message.inbox);
+        message.spam = self.spam.unwrap_or(message.spam);
         message.trashed = self.trashed.unwrap_or(message.trashed);
     }
 }

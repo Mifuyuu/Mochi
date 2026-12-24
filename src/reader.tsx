@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Archive, Download, Forward, Loader2, Mail, Reply, ReplyAll, Star, Trash2 } from "lucide-react";
+import { Archive, BadgeCheck, Download, Forward, Inbox, Loader2, Mail, OctagonAlert, Reply, ReplyAll, ShieldCheck, Star, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -19,15 +19,18 @@ import { Button } from "./components/ui/button";
 import type { Beginning } from "./composer";
 import { fileSize, longDate, names, recipients } from "./format";
 import { safeHtml, shownText, splitLinks, webAddress } from "./html";
+import { brandOf } from "./queries";
 import { useShortcuts } from "./shortcuts";
 import { Failed, Waiting } from "./states";
-import { Tool } from "./tool";
+import { IMPORTANT, Tool } from "./tool";
 
 type Props = {
   account: number;
   /** The address of the account. */
   own: string;
   message: api.Message;
+  /** Whether it is shown among those that the user sent. */
+  sent: boolean;
   /** The body was loaded, so the message has been read. */
   onRead: (message: api.Message) => void;
   onChange: (change: api.Change) => void;
@@ -36,7 +39,7 @@ type Props = {
 };
 
 /** Give it the message as its key, so that nothing of one message carries over to the next. */
-export function Reader({ account, own, message, onRead, onChange, onWrite, onSignIn }: Props) {
+export function Reader({ account, own, message, sent, onRead, onChange, onWrite, onSignIn }: Props) {
   const body = useQuery<api.Body, api.Problem>({
     queryKey: ["body", account, message.id],
     queryFn: async () => {
@@ -102,14 +105,19 @@ export function Reader({ account, own, message, onRead, onChange, onWrite, onSig
   useShortcuts({ r: !!body.data && (() => reply(false)), f: !!body.data && forward });
   const files = body.data?.files.filter(({ inText }) => !inText) ?? [];
 
+  // Only seen here: asking now could tell the sender that the message was opened.
+  const verified = useQuery({ ...brandOf(message.domain ?? ""), enabled: false });
+  const brand = message.domain && !message.spam ? verified.data : null;
+  const owns =
+    brand &&
+    `The sender of this email has verified that they own ${brand.domain} and the logo in the profile image`;
   const from = names(message.from);
   const initials = from.split(/\s+/).slice(0, 2).map((word) => [...word][0]).join("");
   return (
     <article ref={article} className="flex min-w-0 flex-1 flex-col">
       <header className="flex flex-col gap-4 px-8 pt-6 pb-5 select-text">
-        <div className="flex items-start gap-4">
-          <h1 className="min-w-0 flex-1 text-xl font-semibold tracking-tight break-words">{message.subject}</h1>
-          <div className="flex gap-1">
+        <div className="flex flex-col gap-3">
+          <div className="-ml-2 flex flex-wrap gap-1">
             <Tool icon={Reply} name="Reply" shortcut="R" disabled={!body.data} onClick={() => reply(false)} />
             {several && <Tool icon={ReplyAll} name="Reply all" onClick={() => reply(true)} />}
             <Tool icon={Forward} name="Forward" shortcut="F" disabled={!body.data} onClick={forward} />
@@ -120,6 +128,14 @@ export function Reader({ account, own, message, onRead, onChange, onWrite, onSig
               pressed={message.starred}
               onClick={() => onChange({ starred: !message.starred })}
             />
+            <Tool
+              icon={ShieldCheck}
+              name="Mark as important"
+              shortcut="I"
+              pressed={message.important}
+              on={IMPORTANT}
+              onClick={() => onChange({ important: !message.important })}
+            />
             {/* It is marked read once it has loaded. */}
             <Tool
               icon={Mail}
@@ -128,19 +144,43 @@ export function Reader({ account, own, message, onRead, onChange, onWrite, onSig
               disabled={message.unread}
               onClick={() => onChange({ unread: true })}
             />
-            {message.inbox && (
-              <Tool icon={Archive} name="Archive" shortcut="E" onClick={() => onChange({ inbox: false })} />
+            {message.inbox && !message.spam && (
+              <Tool icon={Archive} name="Archive" shortcut="E" onClick={() => onChange(api.TO.archive)} />
             )}
-            <Tool icon={Trash2} name="Delete" shortcut="Del" onClick={() => onChange({ trashed: true, inbox: false })} />
+            {(!message.inbox || message.spam) && !sent && (
+              <Tool
+                icon={Inbox}
+                name={message.spam && !message.trashed ? "Not spam" : "Move to Inbox"}
+                onClick={() => onChange(api.TO.inbox)}
+              />
+            )}
+            {!message.spam && !message.trashed && !sent && (
+              <Tool icon={OctagonAlert} name="Report spam" shortcut="J" onClick={() => onChange(api.TO.spam)} />
+            )}
+            {!message.trashed && (
+              <Tool icon={Trash2} name="Delete" shortcut="Del" onClick={() => onChange(api.TO.trash)} />
+            )}
           </div>
+          <h1 className="text-xl font-semibold tracking-tight break-words">{message.subject}</h1>
         </div>
         <div className="flex items-center gap-3">
           <Avatar className="size-10">
-            <AvatarFallback>{initials.toUpperCase()}</AvatarFallback>
+            {brand ? (
+              <img src={brand.logo} alt="" className="size-full rounded-full object-cover" />
+            ) : (
+              <AvatarFallback>{initials.toUpperCase()}</AvatarFallback>
+            )}
           </Avatar>
           <div className="min-w-0 flex-1 text-sm">
             {/* With the address, as anyone can use any name. */}
-            <p className="truncate font-medium">{message.from}</p>
+            <div className="flex items-center gap-1">
+              <p className="truncate font-medium">{message.from}</p>
+              {owns && (
+                <span role="img" aria-label={owns} title={owns}>
+                  <BadgeCheck className="size-4.5 fill-blue-500 text-background" />
+                </span>
+              )}
+            </div>
             <p className="truncate text-xs text-muted-foreground">To {message.to}</p>
           </div>
           <time className="text-xs text-muted-foreground">{longDate(message.received)}</time>
@@ -156,7 +196,7 @@ export function Reader({ account, own, message, onRead, onChange, onWrite, onSig
         )}
       </header>
       {body.data ? (
-        <Content account={account} id={message.id} body={body.data} onLink={follow} />
+        <Content account={account} id={message.id} spam={message.spam} body={body.data} onLink={follow} />
       ) : body.error && !body.isFetching ? (
         <Failed
           title="Could not load message"
@@ -220,12 +260,14 @@ function SaveFile({ account, id, file }: { account: number; id: string; file: ap
 type ContentProps = {
   account: number;
   id: string;
+  spam: boolean;
   body: api.Body;
   onLink: (address: string, text: string) => void;
 };
 
-function Content({ account, id, body, onLink }: ContentProps) {
-  if (body.html) return <HtmlBody account={account} id={id} body={body} onLink={onLink} />;
+function Content(props: ContentProps) {
+  const { account, id, body, onLink } = props;
+  if (body.html) return <HtmlBody {...props} />;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-8">
       <div className="max-w-2xl text-sm leading-6 break-words whitespace-pre-wrap select-text">
@@ -303,22 +345,35 @@ class Pictures {
   }
 }
 
-function HtmlBody({ account, id, body, onLink }: ContentProps) {
+function HtmlBody({ account, id, spam, body, onLink }: ContentProps) {
   const page = useMemo(() => safeHtml(body), [body]);
   const [document, setDocument] = useState<Document | null>(null);
 
   useEffect(() => {
     if (!document) return;
     const pictures = new Pictures();
-    const images = [...document.querySelectorAll<HTMLImageElement>("img[data-part], img[data-web]")].filter(
-      // Hidden ones on the web only tell the sender that the message was opened. Safari has this since 17.4.
-      (image) => !image.dataset.web || (image.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true),
-    );
-    void pictures.showAll(images, ({ dataset }) =>
-      dataset.web ? api.webPicture(dataset.web) : file(account, id, body.pictures[Number(dataset.part)]!),
-    );
+    const images = [...document.querySelectorAll<HTMLImageElement>("img[data-part]")];
+    void pictures.showAll(images, ({ dataset }) => file(account, id, body.pictures[Number(dataset.part)]!));
     return () => pictures.release();
   }, [document, account, id, body]);
+
+  const always = useQuery<boolean, api.Problem>({ queryKey: ["pictures"], queryFn: api.pictures });
+  const [asked, setAsked] = useState(false);
+  // Those of spam only when asked.
+  const web = asked || (always.data && !spam);
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!document || always.isPending) return;
+    const images = [...document.querySelectorAll<HTMLImageElement>("img[data-web]")].filter(
+      // Hidden ones only tell the sender that the message was opened. Safari has this since 17.4.
+      (image) => image.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true,
+    );
+    setHeld(!web && images.length > 0);
+    if (!web) return;
+    const pictures = new Pictures();
+    void pictures.showAll(images, ({ dataset }) => api.webPicture(dataset.web!));
+    return () => pictures.release();
+  }, [document, always.isPending, web]);
 
   const follow = useRef(onLink);
   useEffect(() => {
@@ -350,14 +405,24 @@ function HtmlBody({ account, id, body, onLink }: ContentProps) {
   }, [document]);
 
   return (
-    // No scripts, forms, windows or navigation: only what this page adds from outside.
-    <iframe
-      title="Message"
-      sandbox="allow-same-origin"
-      referrerPolicy="no-referrer"
-      srcDoc={page}
-      onLoad={(event) => setDocument(event.currentTarget.contentDocument)}
-      className="min-h-0 flex-1 border-t bg-white"
-    />
+    <>
+      {held && (
+        <div className="flex items-center gap-4 border-t px-8 py-2 text-xs text-muted-foreground">
+          <p className="flex-1">Pictures from the web are hidden, so the sender cannot tell that you opened this.</p>
+          <Button variant="outline" size="sm" onClick={() => setAsked(true)}>
+            Show pictures
+          </Button>
+        </div>
+      )}
+      {/* No scripts, forms, windows or navigation: only what this page adds from outside. */}
+      <iframe
+        title="Message"
+        sandbox="allow-same-origin"
+        referrerPolicy="no-referrer"
+        srcDoc={page}
+        onLoad={(event) => setDocument(event.currentTarget.contentDocument)}
+        className="min-h-0 flex-1 border-t bg-white"
+      />
+    </>
   );
 }

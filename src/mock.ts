@@ -1,16 +1,21 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
-import type { Account, Body, Folder, Message, Page, Problem } from "./api";
+import type { Account, Body, Brand, Folder, Message, Page, Problem, Theme } from "./api";
 
 /** A made-up Rust side, for tests and for work on the interface without real mail. */
 export type Mock = {
   accounts: Account[];
-  /** By folder, newest first. */
-  mail: Record<Folder, Message[]>;
+  /** By folder, newest first. Those of a folder that is not here are looked for in the inbox. */
+  mail: { inbox: Message[] } & Partial<Record<Folder, Message[]>>;
   bodies: Record<string, Body>;
+  /** The senders with a verified logo, by domain. */
+  brands: Record<string, Brand>;
   pageSize: number;
   notifications: boolean;
   autostart: boolean;
+  pictures: boolean;
+  theme: Theme;
+  draft: string | null;
   /** Commands that fail, and with what, at once or later. */
   failing: Record<string, Problem | Promise<Problem>>;
   /** Every command with its arguments, in order. */
@@ -19,22 +24,26 @@ export type Mock = {
 
 const HOUR = 3600;
 
+/** A made-up picture of an account. */
+const face = (back: string, front: string) =>
+  `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" fill="${back}"/><g fill="${front}"><circle cx="48" cy="37" r="17"/><ellipse cx="48" cy="92" rx="33" ry="29"/></g></svg>`)}`;
+
 export function start(changes: Partial<Mock> = {}): Mock {
   const now = Math.floor(Date.now() / 1000);
   const message = (id: string, from: string, subject: string, preview: string, age: number, unread = false, starred = false) =>
-    ({ id, from, to: "me@example.com", subject, preview, received: now - age * HOUR, unread, starred, inbox: true, trashed: false });
+    ({ id, from, domain: null as string | null, to: "me@example.com", subject, preview, received: now - age * HOUR, unread, starred, important: false, inbox: true, spam: false, trashed: false });
   const older = Array.from({ length: 70 }, (_, i) =>
     message(`old${i}`, `Sender ${i + 1} <s${i}@example.com>`, `Older message ${i + 1}`, "Nothing new here.", 80 + i * 20),
   );
   const mock: Mock = {
     accounts: [
-      { id: 1, email: "me@example.com", notify: true },
-      { id: 2, email: "work@example.com", notify: true },
+      { id: 1, email: "me@example.com", name: "Sam Rivera", picture: face("#f4a6b0", "#7c2d3a"), notify: true },
+      { id: 2, email: "work@example.com", name: "Rivera Studio", picture: face("#9cc5a1", "#1f4d2b"), notify: true },
     ],
     mail: {
       inbox: [
         message("trip", "Mali Suwan <mali@example.com>", "ไปเชียงใหม่กันไหม", "จองที่พักไว้ให้แล้ว ดูรายละเอียดได้ที่", 0.2, true),
-        message("news", "The Bakery <news@bakery.example>", "Three new mochi for winter", "Strawberry, black sesame and yuzu", 2, true),
+        { ...message("news", "The Bakery <news@bakery.example>", "Three new mochi for winter", "Strawberry, black sesame and yuzu", 2, true), domain: "bakery.example" },
         message("bill", "Power Company <bill@power.example>", "Your bill for December", "The amount is 812.50 baht", 30, false, true),
         ...older,
       ],
@@ -69,9 +78,13 @@ export function start(changes: Partial<Mock> = {}): Mock {
         cc: "",
       },
     },
+    brands: { "bakery.example": { domain: "bakery.example", logo: face("#fdf2f8", "#9d174d") } },
     pageSize: 50,
     notifications: true,
     autostart: false,
+    pictures: false,
+    theme: "system",
+    draft: null,
     failing: {},
     calls: [],
     ...changes,
@@ -82,15 +95,20 @@ export function start(changes: Partial<Mock> = {}): Mock {
     page: ({ folder, next }: { folder: Folder; next: string | null }): Page => {
       const from = Number(next ?? 0);
       const to = from + mock.pageSize;
-      const all = mock.mail[folder].filter((m) => !m.trashed && (folder === "sent" || m[folder]));
+      const all = (mock.mail[folder] ?? mock.mail.inbox).filter((m) => {
+        if (folder === "trash") return m.trashed;
+        if (m.trashed || m.spam) return folder === "spam" && !m.trashed;
+        return folder === "sent" || (folder === "archive" ? !m.inbox : m[folder]);
+      });
       return { messages: all.slice(from, to), next: to < all.length ? String(to) : null };
     },
     search: ({ query }: { query: string }): Page => {
-      const all = [...mock.mail.inbox, ...mock.mail.sent].filter((m) => !m.trashed);
+      const all = [...mock.mail.inbox, ...(mock.mail.sent ?? [])].filter((m) => !m.trashed && !m.spam);
       const words = (m: Message) => `${m.from} ${m.subject} ${m.preview}`.toLowerCase();
       return { messages: all.filter((m) => words(m).includes(query.toLowerCase())), next: null };
     },
     body: ({ id }) => mock.bodies[id] ?? { html: false, text: "Nothing new here.", pictures: [], files: [], replyTo: "", cc: "" },
+    brand: ({ domain }) => mock.brands[domain] ?? null,
     change: ({ ids, change }) => {
       for (const messages of Object.values(mock.mail)) {
         for (const message of messages) if (ids.includes(message.id)) Object.assign(message, change);
@@ -98,7 +116,7 @@ export function start(changes: Partial<Mock> = {}): Mock {
     },
     save_file: ({ id, part }) => mock.bodies[id]!.files.find((file) => file.part === part)!.name,
     sign_in: () => {
-      mock.accounts = [...mock.accounts, { id: 9, email: "new@example.com", notify: true }];
+      mock.accounts = [...mock.accounts, { id: 9, email: "new@example.com", name: "", picture: "", notify: true }];
       return 9;
     },
     remove: ({ account }) => {
@@ -107,6 +125,18 @@ export function start(changes: Partial<Mock> = {}): Mock {
     notifications: () => mock.notifications,
     set_notifications: ({ on }) => {
       mock.notifications = on;
+    },
+    draft: () => mock.draft,
+    save_draft: ({ draft }) => {
+      mock.draft = draft;
+    },
+    pictures: () => mock.pictures,
+    set_pictures: ({ on }) => {
+      mock.pictures = on;
+    },
+    theme: () => mock.theme,
+    set_theme: ({ theme }) => {
+      mock.theme = theme;
     },
     autostart: () => mock.autostart,
     set_autostart: ({ on }) => {

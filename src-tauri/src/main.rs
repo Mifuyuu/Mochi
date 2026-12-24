@@ -2,6 +2,7 @@
 
 mod auth;
 mod autostart;
+mod brand;
 mod credentials;
 mod draft;
 mod email;
@@ -11,6 +12,7 @@ mod mail;
 mod notify;
 mod service;
 mod storage;
+mod vault;
 mod watch;
 mod web;
 
@@ -20,6 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use brand::Brand;
 use gmail::Gmail;
 use mail::{Account, AccountId, Body, Change, Draft, Error, Folder, Message, MessageId, Page};
 use serde::Serialize;
@@ -35,6 +38,7 @@ use tauri::{
     AppHandle, Emitter, Manager, State, Theme, Url, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent, include_image,
 };
+use vault::Vault;
 use watch::Watch;
 use web::Web;
 
@@ -53,14 +57,21 @@ struct App {
 
 type Shared<'a> = State<'a, Arc<App>>;
 
-/// The name of the setting for the theme chosen in the title bar.
+/// The name of the setting for the theme: “dark”, “light” or, as without it, “system”.
 const THEME: &str = "theme";
 
 /// The name of the setting for notifications of all accounts. Each account has one of its own.
 const NOTIFICATIONS: &str = "notifications";
 
+/// The name of the setting that shows pictures from the web in every message.
+const PICTURES: &str = "pictures";
+
 /// The name of the icon near the clock.
 const TRAY: &str = "tray";
+
+/// Given by the uninstaller if the user wants everything deleted. It then signs out of all accounts
+/// and ends.
+const FORGET: &str = "--forget";
 
 /// How often to look for new mail. A look costs 5 of the 6,000 units a user has per minute.
 const LOOK: Duration = Duration::from_secs(60);
@@ -138,6 +149,17 @@ async fn send(app: Shared<'_>, account: AccountId, draft: Draft) -> Result<(), E
     blocking(app, move |_, service| service.send(account, draft)).await
 }
 
+/// The message being written, as the window left it.
+#[tauri::command]
+async fn draft(app: Shared<'_>) -> Result<Option<String>, Error> {
+    blocking(app, |_, service| service.draft()).await
+}
+
+#[tauri::command]
+async fn save_draft(app: Shared<'_>, draft: Option<String>) -> Result<(), Error> {
+    blocking(app, move |_, service| service.save_draft(draft.as_deref())).await
+}
+
 fn downloads(window: &AppHandle) -> Result<PathBuf, Error> {
     let failed = |e| Error::Failed(format!("Could not find the Downloads folder: {e}"));
     window.path().download_dir().map_err(failed)
@@ -179,6 +201,15 @@ async fn attachment(
         service.attachment(account, &id, &part)
     });
     Ok(Response::new(file.await?))
+}
+
+/// The verified logo of a domain that messages came from, if it has one.
+#[tauri::command]
+async fn brand(app: Shared<'_>, domain: String) -> Result<Option<Brand>, Error> {
+    blocking(app, move |app, _| {
+        brand::find(&domain, &app.web).map_err(Error::Failed)
+    })
+    .await
 }
 
 /// A picture on the web, for the message that is open. Its sender can tell that it was opened.
@@ -245,6 +276,21 @@ async fn set_notifications(app: Shared<'_>, on: bool) -> Result<(), Error> {
     .await
 }
 
+/// Off until chosen, as senders can tell that their pictures were loaded.
+#[tauri::command]
+async fn pictures(app: Shared<'_>) -> Result<bool, Error> {
+    blocking(app, |_, service| {
+        Ok(service.setting(PICTURES)?.as_deref() == Some("on"))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn set_pictures(app: Shared<'_>, on: bool) -> Result<(), Error> {
+    let value = if on { "on" } else { "off" };
+    blocking(app, move |_, service| service.save_setting(PICTURES, value)).await
+}
+
 #[tauri::command]
 async fn set_account_notify(
     app: Shared<'_>,
@@ -264,36 +310,53 @@ async fn set_autostart(app: Shared<'_>, on: bool) -> Result<(), Error> {
     blocking(app, move |_, _| autostart::set(on).map_err(Error::Failed)).await
 }
 
+/// None is that of the system.
+fn theme_called(name: &str) -> Option<Theme> {
+    match name {
+        "dark" => Some(Theme::Dark),
+        "light" => Some(Theme::Light),
+        _ => None,
+    }
+}
+
+#[tauri::command]
+async fn theme(app: Shared<'_>) -> Result<String, Error> {
+    let saved = blocking(app, |_, service| service.setting(THEME)).await?;
+    Ok(saved.unwrap_or_else(|| "system".into()))
+}
+
 /// The page follows the theme of its window, as it would follow the system.
 #[tauri::command]
-async fn set_theme(app: Shared<'_>, window: WebviewWindow, dark: bool) -> Result<(), Error> {
-    let (theme, name) = if dark {
-        (Theme::Dark, "dark")
-    } else {
-        (Theme::Light, "light")
-    };
+async fn set_theme(app: Shared<'_>, window: WebviewWindow, theme: String) -> Result<(), Error> {
     let failed = |e: tauri::Error| Error::Failed(e.to_string());
-    window.set_theme(Some(theme)).map_err(failed)?;
-    blocking(app, move |_, service| service.save_setting(THEME, name)).await
+    window.set_theme(theme_called(&theme)).map_err(failed)?;
+    blocking(app, move |_, service| service.save_setting(THEME, &theme)).await
 }
 
 fn main() {
+    let service = open_service();
+    if std::env::args().any(|arg| arg == FORGET) {
+        if let Ok(service) = &service {
+            for account in service.accounts().unwrap_or_default() {
+                let _ = service.remove(account.id);
+            }
+        }
+        let _ = credentials::delete(vault::KEY);
+        return;
+    }
     let app = App {
-        service: open_service(),
+        service,
         web: Web::new(
             gmail::tls(),
             data_folder().unwrap_or_default().join("picture-proxy.json"),
         ),
         signing_in: Mutex::default(),
     };
-    let theme = app.service.as_ref().ok().and_then(|service| {
-        let theme = service.setting(THEME).ok()??;
-        Some(if theme == "dark" {
-            Theme::Dark
-        } else {
-            Theme::Light
-        })
-    });
+    let chosen = app
+        .service
+        .as_ref()
+        .ok()
+        .and_then(|service| theme_called(&service.setting(THEME).ok()??));
     let mut context = tauri::generate_context!();
     // Tauri would give the window the 16 px icon, which the taskbar then enlarges. Without it,
     // Windows takes the size it needs from the program itself.
@@ -312,19 +375,25 @@ fn main() {
             body,
             change,
             send,
+            draft,
+            save_draft,
             save_file,
             show_file,
             attachment,
             web_picture,
+            brand,
             sign_in,
             cancel_sign_in,
             remove,
             open_link,
             notifications,
             set_notifications,
+            pictures,
+            set_pictures,
             set_account_notify,
             autostart,
             set_autostart,
+            theme,
             set_theme
         ])
         .on_window_event(|window, event| {
@@ -350,11 +419,13 @@ fn main() {
                 .center()
                 .decorations(false)
                 .visible(!quiet)
-                .theme(theme)
+                .theme(chosen)
                 .additional_browser_args(BROWSER)
+                // It would save what is typed, readable for other programs.
+                .general_autofill_enabled(false)
                 .on_navigation(is_ours)
                 .on_new_window(|_, _| NewWindowResponse::Deny);
-            if theme == Some(Theme::Dark) {
+            if chosen == Some(Theme::Dark) {
                 // Until the page is there. The same as in `index.css`.
                 window = window.background_color(Color(23, 23, 23, 255));
             }
@@ -513,7 +584,7 @@ fn open_service() -> Result<Service, String> {
     let path = folder.join("mail.db");
     let store = std::fs::create_dir_all(&folder)
         .map_err(|e| e.to_string())
-        .and_then(|()| Store::open(&path))
+        .and_then(|()| Store::open(&path, Vault::open()?))
         .map_err(|e| format!("{} could not be opened: {e}", path.display()))?;
     let gmail = Gmail::new(folder.join("oauth-client.json"));
     Ok(Service::new(gmail, store))

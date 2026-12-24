@@ -1,0 +1,68 @@
+# Privacy policy
+
+Mochi is a mail program for Gmail that runs on your computer. This policy applies from 24 December 2026.
+
+**In short:** your mail goes between your computer and Google. The developer of Mochi has no server for it and does not receive it.
+
+## What Mochi uses, and why
+
+You sign in on Google's own page, so Mochi never sees your password. With your permission, Mochi gets:
+
+| What | Why |
+| --- | --- |
+| Your messages, with their files, senders, recipients and labels | To show, search, star, archive and delete them, and to tell you about new mail |
+| Permission to change labels and send mail | To do what you choose in Mochi, such as sending a reply |
+| Your address, name and profile picture | To show which account is which |
+
+## What is kept on your computer
+
+- The newest messages of each folder, up to 50: sender, recipients, subject, a preview, and marks such as read or starred. The text of messages is not kept.
+- The message you are writing, until you send or discard it. A reply can quote the message it answers.
+- Your address, name and profile picture, and your settings.
+- The keys that let Mochi reach your account, in the credential store of your system.
+
+Senders, recipients, subjects, previews and the message you are writing are encrypted. Your address, name, picture and the marks and times of messages are not.
+
+Files that you download go to your Downloads folder. Notifications show the sender and subject of new mail, and Windows may keep them for a while. You can turn them off in Settings.
+
+## Who else receives something
+
+- **Google**, which holds your mailbox. Its [privacy policy](https://policies.google.com/privacy) applies there. The developer can see totals for the whole app in Google's console, such as the number of requests, but not your messages.
+- **People you write to**, when you send a message.
+- **Websites that hold the pictures of a message**, but only if you choose to show pictures from the web. They can then tell that you opened the message, and see your internet address.
+- **Senders with a verified logo.** To show the badge of a sender, Mochi asks Google's public DNS service for the logo record of its domain, and gets the certificate from where that record says, often the sender's own website. It does this when mail is listed, not when you open it, and says nothing about you or the message. That website can see your internet address.
+- **Cloudflare**, only if you set up the optional Worker in your own Cloudflare account. It then fetches those pictures and certificates for you.
+- **Microsoft**: Mochi draws its window with Microsoft Edge WebView2, a part of Windows, which may send Microsoft diagnostic data. See [Microsoft's privacy statement](https://privacy.microsoft.com/privacystatement).
+- **Websites that you open** from a link in a message, in your browser.
+
+The program has no advertising, no analytics and no crash reports of its own.
+
+## If you ask to try Mochi
+
+On the [website](https://mochi-desktop.vercel.app) you can ask for access with your email address. It is saved with the day you asked, where only the developer can read it, and used only to invite you and to write to you about the trial. You can take it off the list with the same form at any time, and the list is deleted when the trial ends.
+
+The website and the list are kept by [Vercel](https://vercel.com/legal/privacy-policy), the list in Singapore. As with any website, Vercel sees the internet address of those who visit. The website sets no cookies. Your browser remembers the theme you choose.
+
+The website, but not the program, uses Vercel Web Analytics and Speed Insights, to show the developer how many people visit and whether the pages are fast. For each visit Vercel keeps the page, the time, the website you came from, your rough location (such as the city), your browser, system and kind of device, the speed of your connection, and how fast the page was. To count visitors, Vercel makes a code from your request that changes every day, so it does not follow you from day to day or to other websites. The email address you enter is not part of it.
+
+## Google user data
+
+Mochi's use and transfer to any other app of information received from Google APIs will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
+
+Your data is not sold, not used for advertising, not used to train artificial intelligence, and not read by the developer.
+
+## Deleting your data
+
+- **Sign out** of an account in Settings. Mochi deletes what it saved of that account and asks Google to end its access.
+- **Uninstall** Mochi and choose to delete its data, to remove everything it saved.
+- You can also end Mochi's access on [Google's page for connections](https://myaccount.google.com/connections).
+
+Your mail in Gmail stays where it is.
+
+## Your rights and questions
+
+The developer holds none of your mail, so requests to see, correct or delete it are done in Mochi or in your Google Account, as described above. For anything else, [open an issue](https://github.com/Mifuyuu/Mochi-Website/issues). Everyone can read issues there, so do not write anything private in them.
+
+## Changes
+
+A new version of this policy appears here with its date. If Mochi starts to use your data in another way, it will ask you first.

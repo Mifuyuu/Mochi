@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "./sweep.css";
 
 /* The theme is that of the window, which Rust sets. */
 @custom-variant dark (@media (prefers-color-scheme: dark));

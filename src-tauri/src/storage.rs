@@ -1,11 +1,15 @@
-//! Accounts, message details and settings in SQLite. Message bodies are never stored.
+//! Accounts, message details and settings in SQLite. Message bodies are never stored. What messages
+//! say and who wrote them is encrypted, and so is the message being written.
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
+use base64::prelude::{BASE64_STANDARD, Engine};
 use rusqlite::{Connection, OptionalExtension, Result, Row, TransactionBehavior, params};
+use serde_json::json;
 
-use crate::mail::{Account, AccountId, Change, Folder, Message, MessageId};
+use crate::mail::{Account, AccountId, Change, Folder, Message, MessageId, Profile};
+use crate::vault::Vault;
 
 /// Each entry brings the database one version up. Add to the end; never change one that shipped.
 const MIGRATIONS: &[&str] = &[
@@ -53,28 +57,50 @@ const MIGRATIONS: &[&str] = &[
         inbox = EXISTS (SELECT 1 FROM message_folder f
             WHERE f.account = message.account AND f.message = message.id AND f.folder = 'INBOX');
 ",
+    "
+    ALTER TABLE account ADD COLUMN name TEXT NOT NULL DEFAULT '';
+    ALTER TABLE account ADD COLUMN picture TEXT NOT NULL DEFAULT '';
+",
+    // The messages come again from Gmail, encrypted.
+    "
+    DELETE FROM message;
+    ALTER TABLE message DROP COLUMN sender;
+    ALTER TABLE message DROP COLUMN recipients;
+    ALTER TABLE message DROP COLUMN subject;
+    ALTER TABLE message DROP COLUMN preview;
+    ALTER TABLE message ADD COLUMN sealed BLOB NOT NULL DEFAULT x'';
+",
+    // Until a folder is refreshed, none of its messages is important.
+    "
+    ALTER TABLE message ADD COLUMN important INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE message ADD COLUMN spam INTEGER NOT NULL DEFAULT 0;
+",
 ];
+
+/// The name of the setting that holds the message being written.
+const DRAFT: &str = "draft";
 
 pub struct Store {
     db: Mutex<Connection>,
+    vault: Vault,
 }
 
 impl Store {
-    pub fn open(path: &Path) -> Result<Store, String> {
+    pub fn open(path: &Path, vault: Vault) -> Result<Store, String> {
         Connection::open(path)
             .map_err(|e| e.to_string())
-            .and_then(Store::new)
+            .and_then(|db| Store::new(db, vault))
     }
 
     #[cfg(test)]
     pub fn in_memory() -> Store {
-        Store::new(Connection::open_in_memory().unwrap()).unwrap()
+        Store::new(Connection::open_in_memory().unwrap(), Vault::new([7; 32])).unwrap()
     }
 
-    fn new(mut db: Connection) -> Result<Store, String> {
+    fn new(mut db: Connection, vault: Vault) -> Result<Store, String> {
         migrate(&mut db)?;
         let db = Mutex::new(db);
-        Ok(Store { db })
+        Ok(Store { db, vault })
     }
 
     fn db(&self) -> MutexGuard<'_, Connection> {
@@ -83,12 +109,15 @@ impl Store {
 
     pub fn accounts(&self) -> Result<Vec<Account>> {
         let db = self.db();
-        let mut query = db.prepare("SELECT id, email, notify FROM account ORDER BY id")?;
+        let mut query =
+            db.prepare("SELECT id, email, notify, name, picture FROM account ORDER BY id")?;
         let accounts = query.query_map([], |row| {
             Ok(Account {
                 id: row.get(0)?,
                 email: row.get(1)?,
                 notify: row.get(2)?,
+                name: row.get(3)?,
+                picture: row.get(4)?,
             })
         })?;
         accounts.collect()
@@ -112,6 +141,14 @@ impl Store {
             .optional()
     }
 
+    pub fn set_profile(&self, account: AccountId, profile: &Profile) -> Result<()> {
+        self.db().execute(
+            "UPDATE account SET name = ?2, picture = ?3 WHERE id = ?1",
+            params![account, profile.name, profile.picture],
+        )?;
+        Ok(())
+    }
+
     pub fn set_notify(&self, account: AccountId, notify: bool) -> Result<()> {
         self.db().execute(
             "UPDATE account SET notify = ?2 WHERE id = ?1",
@@ -131,16 +168,46 @@ impl Store {
     pub fn messages(&self, account: AccountId, folder: Folder) -> Result<Vec<Message>> {
         let db = self.db();
         let mut query = db.prepare(
-            "SELECT m.id, m.sender, m.recipients, m.subject, m.preview, m.received, m.unread,
-                 m.starred, m.inbox, m.trashed
+            "SELECT m.id, m.sealed, m.received, m.unread, m.starred, m.inbox, m.trashed,
+                 m.important, m.spam
              FROM message_folder f JOIN message m ON m.account = f.account AND m.id = f.message
              WHERE f.account = ?1 AND f.folder = ?2
              ORDER BY m.received DESC, m.id DESC",
         )?;
-        let messages = query.query_map(params![account, folder.label()], message)?;
+        let messages =
+            query.query_map(params![account, folder.label()], |row| self.message(row))?;
         // Those moved elsewhere since the folder was saved are still linked to it.
         let here = |message: &Result<Message>| message.as_ref().map_or(true, |m| m.is_in(folder));
-        messages.filter(here).collect()
+        messages
+            .filter_map(Result::transpose)
+            .filter(here)
+            .collect()
+    }
+
+    /// None if it was saved with a key that is gone. It then comes again from Gmail.
+    fn message(&self, row: &Row<'_>) -> Result<Option<Message>> {
+        let sealed: Vec<u8> = row.get(1)?;
+        let content = self.vault.unseal(&sealed);
+        let Some((from, to, subject, preview)) =
+            content.and_then(|content| serde_json::from_slice(&content).ok())
+        else {
+            return Ok(None);
+        };
+        Ok(Some(Message {
+            id: row.get(0)?,
+            from,
+            domain: None,
+            to,
+            subject,
+            preview,
+            received: row.get(2)?,
+            unread: row.get(3)?,
+            starred: row.get(4)?,
+            inbox: row.get(5)?,
+            trashed: row.get(6)?,
+            important: row.get(7)?,
+            spam: row.get(8)?,
+        }))
     }
 
     /// Makes `messages` the whole content of a folder. All of it is saved, or none.
@@ -158,24 +225,33 @@ impl Store {
         )?;
         {
             let mut upsert = save.prepare(
-                "INSERT INTO message (account, id, sender, recipients, subject, preview, received,
-                     unread, starred, inbox, trashed)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                "INSERT INTO message (account, id, sealed, received, unread, starred, inbox, trashed,
+                     important, spam)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
                  ON CONFLICT (account, id) DO UPDATE SET
-                     sender = excluded.sender, recipients = excluded.recipients,
-                     subject = excluded.subject,
-                     preview = excluded.preview, received = excluded.received,
+                     sealed = excluded.sealed, received = excluded.received,
                      unread = excluded.unread, starred = excluded.starred,
-                     inbox = excluded.inbox, trashed = excluded.trashed",
+                     inbox = excluded.inbox, trashed = excluded.trashed,
+                     important = excluded.important, spam = excluded.spam",
             )?;
             let mut link = save.prepare(
                 "INSERT OR IGNORE INTO message_folder (account, folder, message)
                  VALUES (?1, ?2, ?3)",
             )?;
             for m in messages {
+                let content = json!([m.from, m.to, m.subject, m.preview]).to_string();
+                let sealed = self.vault.seal(content.as_bytes());
                 upsert.execute(params![
-                    account, m.id, m.from, m.to, m.subject, m.preview, m.received, m.unread,
-                    m.starred, m.inbox, m.trashed
+                    account,
+                    m.id,
+                    sealed,
+                    m.received,
+                    m.unread,
+                    m.starred,
+                    m.inbox,
+                    m.trashed,
+                    m.important,
+                    m.spam
                 ])?;
                 link.execute(params![account, folder.label(), m.id])?;
             }
@@ -196,7 +272,8 @@ impl Store {
         for id in ids {
             changes.execute(
                 "UPDATE message SET unread = coalesce(?3, unread), starred = coalesce(?4, starred),
-                     inbox = coalesce(?5, inbox), trashed = coalesce(?6, trashed)
+                     inbox = coalesce(?5, inbox), trashed = coalesce(?6, trashed),
+                     important = coalesce(?7, important), spam = coalesce(?8, spam)
                  WHERE account = ?1 AND id = ?2",
                 params![
                     account,
@@ -204,11 +281,33 @@ impl Store {
                     change.unread,
                     change.starred,
                     change.inbox,
-                    change.trashed
+                    change.trashed,
+                    change.important,
+                    change.spam
                 ],
             )?;
         }
         changes.commit()
+    }
+
+    /// The message being written, as the window left it.
+    pub fn draft(&self) -> Result<Option<String>> {
+        let sealed = self.setting(DRAFT)?;
+        let content = sealed.and_then(|sealed| {
+            let sealed = BASE64_STANDARD.decode(sealed).ok()?;
+            String::from_utf8(self.vault.unseal(&sealed)?).ok()
+        });
+        Ok(content)
+    }
+
+    pub fn save_draft(&self, draft: Option<&str>) -> Result<()> {
+        if let Some(draft) = draft {
+            let sealed = self.vault.seal(draft.as_bytes());
+            return self.save_setting(DRAFT, &BASE64_STANDARD.encode(sealed));
+        }
+        let query = "DELETE FROM setting WHERE name = ?1";
+        self.db().execute(query, [DRAFT])?;
+        Ok(())
     }
 
     pub fn setting(&self, name: &str) -> Result<Option<String>> {
@@ -226,21 +325,6 @@ impl Store {
         )?;
         Ok(())
     }
-}
-
-fn message(row: &Row<'_>) -> Result<Message> {
-    Ok(Message {
-        id: row.get(0)?,
-        from: row.get(1)?,
-        to: row.get(2)?,
-        subject: row.get(3)?,
-        preview: row.get(4)?,
-        received: row.get(5)?,
-        unread: row.get(6)?,
-        starred: row.get(7)?,
-        inbox: row.get(8)?,
-        trashed: row.get(9)?,
-    })
 }
 
 fn migrate(db: &mut Connection) -> Result<(), String> {
@@ -265,6 +349,10 @@ fn run_migrations(db: &mut Connection) -> Result<usize> {
         upgrade.pragma_update(None, "user_version", MIGRATIONS.len() as u32)?;
     }
     upgrade.commit()?;
+    if version < MIGRATIONS.len() {
+        // What a migration deleted would otherwise stay in the file.
+        db.execute_batch("VACUUM")?;
+    }
     Ok(version)
 }
 
@@ -283,7 +371,9 @@ mod tests {
     const READ: Change = Change {
         unread: Some(false),
         starred: None,
+        important: None,
         inbox: None,
+        spam: None,
         trashed: None,
     };
 
@@ -291,13 +381,16 @@ mod tests {
         Message {
             id: id.into(),
             from: "From".into(),
+            domain: None,
             to: "To".into(),
             subject: format!("Subject {id}"),
             preview: String::new(),
             received,
             unread: true,
             starred: true,
+            important: false,
             inbox: true,
+            spam: false,
             trashed: false,
         }
     }
@@ -385,12 +478,19 @@ mod tests {
     #[test]
     fn a_message_leaves_its_folders_and_can_come_back() {
         let store = store();
-        for folder in [Folder::Inbox, Folder::Starred] {
+        const FOLDERS: [Folder; 5] = [
+            Folder::Inbox,
+            Folder::Starred,
+            Folder::Archive,
+            Folder::Spam,
+            Folder::Trash,
+        ];
+        for folder in FOLDERS {
             store.save_messages(1, folder, &[mail("x", 1)]).unwrap();
         }
         let after = |change| {
             store.change(1, &["x".into()], change).unwrap();
-            [Folder::Inbox, Folder::Starred].map(|folder| ids(&store, 1, folder).len())
+            FOLDERS.map(|folder| ids(&store, 1, folder).len())
         };
         let inbox = |inbox| Change {
             inbox: Some(inbox),
@@ -400,10 +500,17 @@ mod tests {
             trashed: Some(trashed),
             ..Default::default()
         };
-        assert_eq!(after(inbox(false)), [0, 1]);
-        assert_eq!(after(trashed(true)), [0, 0]);
-        assert_eq!(after(trashed(false)), [0, 1]);
-        assert_eq!(after(inbox(true)), [1, 1]);
+        let spam = |spam| Change {
+            spam: Some(spam),
+            ..Default::default()
+        };
+        assert_eq!(after(inbox(false)), [0, 1, 1, 0, 0]);
+        assert_eq!(after(spam(true)), [0, 0, 0, 1, 0]);
+        assert_eq!(after(trashed(true)), [0, 0, 0, 0, 1]);
+        assert_eq!(after(spam(false)), [0, 0, 0, 0, 1]);
+        assert_eq!(after(trashed(false)), [0, 1, 1, 0, 0]);
+        assert_eq!(after(inbox(true)), [1, 1, 0, 0, 0]);
+        assert!(ids(&store, 1, Folder::Important).is_empty());
         assert!(store.messages(1, Folder::Inbox).unwrap()[0].unread);
     }
 
@@ -434,32 +541,78 @@ mod tests {
              PRAGMA user_version = 1",
         )
         .unwrap();
-        let store = Store::new(db).unwrap();
+        let store = Store::new(db, Vault::new([7; 32])).unwrap();
         store.set_notify(2, false).unwrap();
         // Signing in again changes nothing.
         store.add_account("b@x").unwrap();
         let accounts = store.accounts().unwrap();
         let notify: Vec<_> = accounts.iter().map(|a| (a.id, a.notify)).collect();
         assert_eq!(notify, [(1, true), (2, false)]);
-        let inbox = store.messages(1, Folder::Inbox).unwrap();
-        assert_eq!((inbox.len(), inbox[0].starred), (1, false));
+        assert_eq!((&*accounts[0].name, &*accounts[0].picture), ("", ""));
+        let profile = Profile {
+            email: "b@x".into(),
+            name: "มะลิ".into(),
+            picture: "data:x".into(),
+        };
+        store.set_profile(2, &profile).unwrap();
+        let accounts = store.accounts().unwrap();
+        assert_eq!(accounts[0].name, "");
+        assert_eq!(
+            (&*accounts[1].name, &*accounts[1].picture),
+            ("มะลิ", "data:x")
+        );
+        // Messages were not encrypted then, so they are fetched again.
+        assert!(store.messages(1, Folder::Inbox).unwrap().is_empty());
     }
 
     #[test]
     fn data_survives_reopening_and_a_newer_database_is_refused() {
         let path = std::env::temp_dir().join(format!("mochi-test-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
-        Store::open(&path)
-            .unwrap()
-            .save_setting("theme", "dark")
-            .unwrap();
-        let store = Store::open(&path).unwrap();
+        let open = |key| Store::open(&path, Vault::new([key; 32]));
+        let store = open(1).unwrap();
+        store.save_setting("theme", "dark").unwrap();
+        store.add_account("a@x").unwrap();
+        let secret = Message {
+            from: "Secret sender".into(),
+            to: "Secret recipient".into(),
+            subject: "Secret subject".into(),
+            preview: "Secret preview".into(),
+            ..mail("x", 1)
+        };
+        store.save_messages(1, Folder::Inbox, &[secret]).unwrap();
+        store.save_draft(Some("Secret draft")).unwrap();
+        drop(store);
+        let file = std::fs::read(&path).unwrap();
+        assert!(!file.windows(6).any(|part| part == b"Secret"));
+
+        // Without the key, only what comes again from Gmail and the draft are gone.
+        let store = open(2).unwrap();
+        assert!(store.messages(1, Folder::Inbox).unwrap().is_empty());
+        assert_eq!(store.draft().unwrap(), None);
+        assert_eq!(store.accounts().unwrap().len(), 1);
+        drop(store);
+
+        let store = open(1).unwrap();
+        let saved = &store.messages(1, Folder::Inbox).unwrap()[0];
+        assert_eq!(
+            [&saved.from, &saved.to, &saved.subject, &saved.preview],
+            [
+                "Secret sender",
+                "Secret recipient",
+                "Secret subject",
+                "Secret preview"
+            ]
+        );
+        assert_eq!(store.draft().unwrap().as_deref(), Some("Secret draft"));
+        store.save_draft(None).unwrap();
+        assert_eq!(store.draft().unwrap(), None);
         assert_eq!(store.setting("theme").unwrap().as_deref(), Some("dark"));
         assert_eq!(store.setting("other").unwrap(), None);
 
         store.db().pragma_update(None, "user_version", 99).unwrap();
         drop(store);
-        let error = Store::open(&path).err().unwrap();
+        let error = open(1).err().unwrap();
         assert!(error.contains("newer version"));
         std::fs::remove_file(&path).unwrap();
     }

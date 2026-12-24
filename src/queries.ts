@@ -1,4 +1,6 @@
-import type { QueryClientConfig } from "@tanstack/react-query";
+import { type QueryClientConfig, queryOptions } from "@tanstack/react-query";
+
+import * as api from "./api";
 
 /** Rust already retries what is worth it, and mail is loaded again only when the user asks. */
 export const queries: QueryClientConfig = {
@@ -14,3 +16,7 @@ export const queries: QueryClientConfig = {
     mutations: { networkMode: "always" },
   },
 };
+
+/** The verified logo of a domain, if it has one. */
+export const brandOf = (domain: string) =>
+  queryOptions({ queryKey: ["brand", domain], queryFn: () => api.brand(domain) });

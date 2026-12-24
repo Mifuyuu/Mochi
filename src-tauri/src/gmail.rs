@@ -13,11 +13,12 @@ use ureq::{Agent, http::Response};
 use url::form_urlencoded::Serializer;
 
 use crate::auth::{self, Client};
+use crate::brand;
 #[cfg(not(test))]
 use crate::credentials;
 use crate::draft;
 use crate::email;
-use crate::mail::{Body, Change, Draft, Error, Folder, Message, MessageId, Page};
+use crate::mail::{Body, Change, Draft, Error, Folder, Message, MessageId, Page, Profile};
 use crate::service::Server;
 #[cfg(test)]
 use tests::credentials;
@@ -31,12 +32,16 @@ const SEND: &str = "messages/send?uploadType=multipart";
 /// For the whole of a request, and for one with files, as some connections are slow.
 const TIMEOUT: Duration = Duration::from_secs(30);
 const FILE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// What is in no folder of its own.
+const ARCHIVE: &str = "-in:inbox -in:sent -in:drafts -in:chats";
 const MAX_ANSWER: u64 = 64 * 1024 * 1024;
+const MAX_PICTURE: u64 = 1024 * 1024;
 
 struct Addresses {
     consent: String,
     token: String,
     revoke: String,
+    profile: String,
     mail: String,
     upload: String,
 }
@@ -76,6 +81,7 @@ impl Gmail {
                 consent: "https://accounts.google.com/o/oauth2/v2/auth".into(),
                 token: "https://oauth2.googleapis.com/token".into(),
                 revoke: "https://oauth2.googleapis.com/revoke".into(),
+                profile: "https://openidconnect.googleapis.com/v1/userinfo".into(),
                 mail: "https://gmail.googleapis.com/gmail/v1/users/me".into(),
                 upload: "https://gmail.googleapis.com/upload/gmail/v1/users/me".into(),
             },
@@ -105,6 +111,31 @@ impl Gmail {
         Err(Error::Failed(format!(
             "Google refused the sign-in ({status}): {reason}"
         )))
+    }
+
+    /// The name and picture, or none if the user did not allow it or Google does not answer: they
+    /// are no reason to refuse a sign-in.
+    fn profile(&self, token: &str) -> Option<(String, String)> {
+        let request = self.agent.get(&self.addresses.profile);
+        let request = request.header("Authorization", format!("Bearer {token}"));
+        let (_, profile) = read(request.call()).ok()?;
+        let picture = profile["picture"].as_str();
+        let picture = picture.and_then(|address| self.picture(address));
+        Some((
+            profile["name"].as_str()?.into(),
+            picture.unwrap_or_default(),
+        ))
+    }
+
+    fn picture(&self, address: &str) -> Option<String> {
+        let mut answer = self.agent.get(address).call().ok()?;
+        let kind = answer.headers().get("Content-Type")?.to_str().ok()?;
+        if answer.status() != 200 || !kind.starts_with("image/") {
+            return None;
+        }
+        let start = format!("data:{kind};base64,");
+        let picture = answer.body_mut().with_config().limit(MAX_PICTURE);
+        Some(start + &BASE64_STANDARD.encode(picture.read_to_vec().ok()?))
     }
 
     /// A token other than `rejected`, which Gmail did not accept.
@@ -220,7 +251,7 @@ impl Gmail {
             while let Some(id) = ids.get(next.fetch_add(1, Ordering::Relaxed)) {
                 let path = format!(
                     "messages/{id}?format=metadata&metadataHeaders=From&metadataHeaders=To\
-                     &metadataHeaders=Subject"
+                     &metadataHeaders=Subject&metadataHeaders=Authentication-Results"
                 );
                 match self.call(email, &path, None) {
                     Ok(answer) => messages.push(message(&answer)),
@@ -251,10 +282,10 @@ impl Gmail {
 
 impl Gmail {
     /// The messages with a label, or those found by a query.
-    fn list(&self, email: &str, which: (&str, &str), page: Option<&str>) -> Result<Page, Error> {
+    fn list(&self, email: &str, which: &[(&str, &str)], page: Option<&str>) -> Result<Page, Error> {
         let mut query = Serializer::new(String::new());
         query
-            .append_pair(which.0, which.1)
+            .extend_pairs(which)
             .append_pair("maxResults", &PAGE_SIZE.to_string());
         if let Some(page) = page {
             query.append_pair("pageToken", page);
@@ -269,11 +300,19 @@ impl Gmail {
 
 impl Server for Gmail {
     fn page(&self, email: &str, folder: Folder, page: Option<&str>) -> Result<Page, Error> {
-        self.list(email, ("labelIds", folder.label()), page)
+        let label = ("labelIds", folder.label());
+        match folder {
+            Folder::Archive => self.list(email, &[("q", ARCHIVE)], page),
+            // Gmail leaves these out unless told.
+            Folder::Spam | Folder::Trash => {
+                self.list(email, &[label, ("includeSpamTrash", "true")], page)
+            }
+            _ => self.list(email, &[label], page),
+        }
     }
 
     fn search(&self, email: &str, query: &str, page: Option<&str>) -> Result<Page, Error> {
-        self.list(email, ("q", query), page)
+        self.list(email, &[("q", query)], page)
     }
 
     fn newest(&self, email: &str) -> Result<Vec<MessageId>, Error> {
@@ -355,7 +394,9 @@ impl Server for Gmail {
         let labels = [
             ("UNREAD", change.unread),
             ("STARRED", change.starred),
+            ("IMPORTANT", change.important),
             ("INBOX", change.inbox),
+            ("SPAM", change.spam),
             ("TRASH", change.trashed),
         ];
         let set_to = |value| {
@@ -375,7 +416,7 @@ impl Server for Gmail {
         Ok(())
     }
 
-    fn sign_in(&self, email: Option<&str>, cancelled: &AtomicBool) -> Result<String, Error> {
+    fn sign_in(&self, email: Option<&str>, cancelled: &AtomicBool) -> Result<Profile, Error> {
         let client = Client::load(&self.client_file)?;
         let page = &self.addresses.consent;
         let grant = auth::ask(page, &client, email, self.open_browser, cancelled)?;
@@ -400,12 +441,17 @@ impl Server for Gmail {
             let reason = reason.unwrap_or("no reason");
             return Err(Error::Failed(format!("Gmail answered {status}: {reason}")));
         };
+        let (name, picture) = self.profile(&access.0).unwrap_or_default();
         if cancelled.load(Ordering::Relaxed) {
             return Err(Error::Failed("Sign-in was cancelled.".into()));
         }
         credentials::save(email, refresh)?;
         self.access.lock().unwrap().insert(email.into(), access);
-        Ok(email.into())
+        Ok(Profile {
+            email: email.into(),
+            name,
+            picture,
+        })
     }
 
     fn sign_out(&self, email: &str) -> Result<(), Error> {
@@ -444,6 +490,7 @@ fn message(answer: &Value) -> Message {
     let received = answer["internalDate"].as_str().unwrap_or_default();
     Message {
         id: answer["id"].as_str().unwrap_or_default().into(),
+        domain: brand::domain(&header("Authentication-Results"), &header("From")),
         from: header("From"),
         to: header("To"),
         subject: if subject.trim().is_empty() {
@@ -455,7 +502,9 @@ fn message(answer: &Value) -> Message {
         received: received.parse::<i64>().unwrap_or_default() / 1000,
         unread: has("UNREAD"),
         starred: has("STARRED"),
+        important: has("IMPORTANT"),
         inbox: has("INBOX"),
+        spam: has("SPAM"),
         trashed: has("TRASH"),
     }
 }

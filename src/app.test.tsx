@@ -62,6 +62,8 @@ function open(changes: Partial<Mock> = {}) {
 }
 
 const button = (name: string | RegExp) => screen.findByRole("button", { name });
+/** Above the open message. */
+const tool = async (name: string) => within(await screen.findByRole("article")).getByRole("button", { name });
 const message = (name: RegExp) => screen.findByRole("option", { name });
 
 test("the first account is added with Google", async () => {
@@ -113,9 +115,14 @@ test("HTML is shown apart, without scripts, with its pictures, and its links ask
   fireEvent.load(frame);
   await waitFor(() => expect(mail.images[0]!.src).toMatch(/^data:image\/svg/));
 
+  // Those on the web only when asked, as they tell the sender.
+  const show = await button("Show pictures");
+  expect(calls("web_picture")).toEqual([]);
+  await user.click(show);
   await waitFor(() => {
     expect(calls("web_picture")).toEqual([{ address: "https://bakery.example/banner.png" }]);
   });
+  expect(screen.queryByRole("button", { name: "Show pictures" })).toBeNull();
 
   act(() => mail.querySelector("a")!.click());
   const dialog = await screen.findByRole("alertdialog", { name: "Open bakery.example?" });
@@ -159,9 +166,58 @@ test("an account is signed out only after a question", async () => {
   const dialog = await screen.findByRole("alertdialog", { name: /me@example.com/ });
   expect(calls("remove")).toEqual([]);
   await user.click(within(dialog).getByRole("button", { name: "Sign out" }));
-  await waitFor(() => expect(screen.queryByRole("button", { name: "me@example.com" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Sam Rivera" })).toBeNull());
   expect(calls("remove")).toEqual([{ account: 1 }]);
   await waitFor(() => expect(calls("page").at(-1)).toMatchObject({ account: 2 }));
+});
+
+test("an account shows its name and picture, and asks for them if it has none", async () => {
+  const picture = "data:image/png;base64,MQ==";
+  const account = { name: "Sam", picture, notify: true };
+  const { mock, calls, user } = open({
+    accounts: [
+      { ...account, id: 1, email: "me@example.com" },
+      { ...account, id: 2, email: "work@example.com" },
+      { ...account, id: 3, email: "old@example.com", name: "", picture: "" },
+    ],
+  });
+  // Two with the same name are told apart.
+  const first = await button(/^Sam\s*me@example.com$/);
+  expect(first.querySelector("img")!.src).toBe(picture);
+  await button("old@example.com");
+  await user.click(await button("Settings"));
+  screen.getByText("work@example.com", { selector: "p" });
+  mock.accounts[2] = { ...account, id: 3, email: "old@example.com", name: "Old" };
+  await user.click(await button("Sign in again to show its name and picture"));
+  expect(calls("sign_in")).toEqual([{ email: "old@example.com" }]);
+  await button("Old");
+});
+
+test("the theme is chosen in the settings", async () => {
+  const { calls, user } = open();
+  await user.click(await button("Settings"));
+  const theme = async (name: string) => (await screen.findByRole("radio", { name })) as HTMLInputElement;
+  await waitFor(async () => expect((await theme("System")).checked).toBe(true));
+  for (const name of ["Dark", "Light", "System"]) {
+    await user.click(await theme(name));
+    await waitFor(async () => expect((await theme(name)).checked && !(await theme(name)).disabled).toBe(true));
+  }
+  expect(calls("set_theme").map(({ theme }) => theme)).toEqual(["dark", "light", "system"]);
+});
+
+test("pictures from the web can always be shown", async () => {
+  const { mock, calls, user } = open();
+  await user.click(await button("Settings"));
+  await user.click(await screen.findByRole("switch", { name: "Always show pictures from the web" }));
+  await waitFor(() => expect(mock.pictures).toBe(true));
+  await user.click(await button(/^Inbox/));
+  await user.click(await message(/Three new mochi/));
+  const frame = (await screen.findByTitle("Message")) as HTMLIFrameElement;
+  frame.contentDocument!.write(frame.srcdoc);
+  frame.contentDocument!.close();
+  fireEvent.load(frame);
+  await waitFor(() => expect(calls("web_picture")).not.toEqual([]));
+  expect(screen.queryByRole("button", { name: "Show pictures" })).toBeNull();
 });
 
 test("notifications are chosen for all accounts and for each", async () => {
@@ -219,7 +275,7 @@ test("new mail joins the list, and its notification opens it", async () => {
 test("archived and deleted messages leave the list, and can come back", async () => {
   const { calls, user } = open();
   await user.click(await message(/Three new mochi/));
-  await user.click(await button("Archive"));
+  await user.click(await tool("Archive"));
   await waitFor(() => expect(screen.queryByRole("option", { name: /Three new mochi/ })).toBeNull());
   await screen.findByRole("heading", { name: "No message selected" });
   await user.click(await button("Undo"));
@@ -282,6 +338,55 @@ test("a message can get a star and be unread again", async () => {
   ]);
 });
 
+test("messages move between the inbox, the archive, spam and trash", async () => {
+  const { calls, user } = open({ pictures: true });
+  const gone = () => waitFor(() => expect(screen.queryByRole("option", { name: /Three new/ })).toBeNull());
+  // Loaded before anything comes there.
+  await user.click(await button("Spam"));
+  await screen.findByText(/after 30 days/);
+  await screen.findByText("No messages");
+  await user.click(await button(/^Inbox/));
+
+  await user.click(await message(/Three new mochi/));
+  await user.click(await tool("Mark as important"));
+  await screen.findByRole("img", { name: "Important" });
+  await user.click(await button("Report spam"));
+  await screen.findByText("Moved to Spam");
+  await gone();
+  await user.click(await button("Spam"));
+  await user.click(await message(/Three new mochi/));
+  // The setting shows pictures from the web, but not those of spam.
+  const frame = (await screen.findByTitle("Message")) as HTMLIFrameElement;
+  frame.contentDocument!.write(frame.srcdoc);
+  frame.contentDocument!.close();
+  fireEvent.load(frame);
+  await button("Show pictures");
+  expect(calls("web_picture")).toEqual([]);
+  await tool("Not spam");
+  expect(screen.queryByRole("button", { name: "Report spam" })).toBeNull();
+  await user.keyboard("{Delete}");
+  await gone();
+  await user.click(await button("Trash"));
+  await user.click(await message(/Three new mochi/));
+  expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  await user.click(await button("Move to Inbox"));
+  await gone();
+  await user.click(await button(/^Inbox/));
+  await user.click(await message(/Three new mochi/));
+  await user.keyboard("e");
+  await gone();
+  await user.click(await button("Archive"));
+  await message(/Three new mochi/);
+  expect(calls("change").map(({ change }) => change)).toEqual([
+    { unread: false },
+    { important: true },
+    { spam: true, inbox: false },
+    { trashed: true, inbox: false },
+    { trashed: false, spam: false, inbox: true },
+    { inbox: false },
+  ]);
+});
+
 test("several messages are selected and changed at once", async () => {
   const { calls, user } = open();
   const rows = () => screen.getAllByRole("option");
@@ -336,6 +441,47 @@ test("several messages are selected and changed at once", async () => {
   ]);
 });
 
+test("a right-click offers what can be done with a message, or with all that are selected", async () => {
+  const { calls, user } = open();
+  const item = (name: string) => screen.findByRole("menuitem", { name: new RegExp(`^${name}`) });
+  fireEvent.contextMenu(await message(/Your bill/));
+  // The menu takes the keys.
+  await user.keyboard("e");
+  await user.click(await item("Remove star"));
+  await waitFor(() => expect(calls("change")).toEqual([{ account: 1, ids: ["bill"], change: { starred: false } }]));
+  expect(calls("body")).toEqual([]);
+
+  await user.click(within(await message(/Three new mochi/)).getByTitle("Select"));
+  await user.click(within(await message(/เชียงใหม่/)).getByTitle("Select"));
+  // Another one than the selected is meant alone.
+  fireEvent.contextMenu(await message(/Your bill/));
+  await user.click(await item("Delete"));
+  await screen.findByText("Moved to Trash");
+  await screen.findByText("2 selected");
+  fireEvent.contextMenu(await message(/Three new mochi/));
+  await user.click(await item("Archive"));
+  await screen.findByText("2 messages archived");
+  expect(calls("change").at(-1)).toMatchObject({ ids: ["trip", "news"], change: { inbox: false } });
+});
+
+test("a sender with a verified logo has a badge, but not in spam", async () => {
+  const { mock, calls, user } = open();
+  const badge = /verified that they own bakery.example and the logo in the profile image/;
+  await message(/Three new mochi/);
+  // Before a message is opened, so that opening it tells nobody.
+  await waitFor(() => expect(calls("brand")).toEqual([{ domain: "bakery.example" }]));
+  await user.click(await message(/Three new mochi/));
+  await screen.findByRole("img", { name: badge });
+  await user.click(await message(/Your bill/));
+  await waitFor(() => expect(screen.queryByRole("img", { name: badge })).toBeNull());
+  mock.mail.inbox[1]!.spam = true;
+  await user.click(await button("Spam"));
+  await user.click(await message(/Three new mochi/));
+  await tool("Not spam");
+  expect(screen.queryByRole("img", { name: badge })).toBeNull();
+  expect(calls("brand")).toHaveLength(1);
+});
+
 test("undoing puts back what each message was", async () => {
   const { mock, calls, user } = open();
   await message(/Your bill/);
@@ -382,6 +528,8 @@ test("a message is written and sent", async () => {
   await form.findByText(/is not an email address/);
   delete mock.failing.send;
   cleanup();
+  // As older versions kept it.
+  localStorage.setItem("draft", mock.draft!);
   const again = open();
   const reopened = within(await screen.findByRole("dialog", { name: "New message" }));
   await again.user.type(reopened.getByLabelText("To"), "@example.com");
@@ -389,13 +537,14 @@ test("a message is written and sent", async () => {
   await screen.findByText("Sent", { selector: "[data-title]" });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(localStorage.length).toBe(0);
+  await waitFor(() => expect(again.mock.draft).toBeNull());
   const draft = { to: "mali@example.com", cc: "", bcc: "b@example.com", subject: "สวัสดี", text: "Hi\nMe", html: "", answers: null, files: [] };
   expect(calls("send")).toHaveLength(1);
   expect(again.calls("send")).toEqual([{ account: 1, draft }]);
 });
 
 test("a reply quotes the message, and is discarded only after a question", async () => {
-  const { calls, user } = open();
+  const { mock, calls, user } = open();
   await user.click(await message(/เชียงใหม่/));
   await user.click(await button("Reply all"));
   const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
@@ -424,11 +573,11 @@ test("a reply quotes the message, and is discarded only after a question", async
   await user.click(await button("Reply"));
   await user.click(await button("Discard"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(localStorage.length).toBe(0);
+  await waitFor(() => expect(mock.draft).toBeNull());
 });
 
 test("a message is forwarded with its files", async () => {
-  const { calls, user } = open();
+  const { mock, calls, user } = open();
   await user.click(await message(/เชียงใหม่/));
   await screen.findByText(/ถ้าว่างบอกด้วยนะ/);
   expect(screen.queryByText("ห้องพัก.jpg")).toBeNull();
@@ -446,7 +595,7 @@ test("a message is forwarded with its files", async () => {
   cleanup();
 
   // Its files are still there after a restart.
-  const again = open();
+  const again = open({ draft: mock.draft });
   await again.user.click(await button("Send"));
   await waitFor(() => expect(again.calls("send")).toHaveLength(1));
   const file = (part: string, name: string, kind: string) => ({ name, kind, data: "", original: { message: "trip", part } });
@@ -483,7 +632,7 @@ test("files are sent, and have to be chosen again after a restart", async () => 
   await screen.findByText("a.txt");
   cleanup();
 
-  const { calls, user } = open();
+  const { calls, user } = open({ draft: first.mock.draft });
   await screen.findByText(/Attach the crossed out files again/);
   expect((await button("Send")).hasAttribute("disabled")).toBe(true);
   await user.click(await button("Remove b"));
@@ -513,7 +662,7 @@ test("mail is searched, and the folder comes back afterwards", async () => {
 
   // What is changed here is changed in the folder too, and the other way round.
   await screen.findByTitle("Message");
-  await user.click(await button("Archive"));
+  await user.click(await tool("Archive"));
   await message(/Three new mochi/);
   await user.click(await button("Delete"));
   await screen.findByText("Nothing found for “bakery”");

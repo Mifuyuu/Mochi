@@ -33,14 +33,33 @@ export type Writing = Omit<Beginning, "text"> & { account: number; html: string;
 const MAX_FILES = 25 * 1024 * 1024;
 
 // Kept on this computer until it is sent or discarded, so that closing the window loses nothing.
-const KEY = "draft";
+let current: string | null = null;
+let saving: Promise<unknown> = Promise.resolve();
+/** One at a time, or an older one could be saved last. */
+const save = (draft: string | null) => {
+  current = draft;
+  saving = saving
+    .then(() => draft === current && api.saveDraft(draft))
+    .catch(({ message }: api.Problem) => toast.error(`Your message could not be saved. ${message}`, { id: "draft" }));
+};
+/** To be called once, before `kept`. */
+export const loadDraft = async () => {
+  // Older versions kept it there, not encrypted.
+  const old = localStorage.getItem("draft");
+  if (old) {
+    await api.saveDraft(old);
+    localStorage.removeItem("draft");
+  }
+  current = await api.draft();
+  return true;
+};
 const keep = (draft: Writing) => {
   const files = draft.files.map((file) => ({ ...file, file: null }));
-  localStorage.setItem(KEY, JSON.stringify({ ...draft, files }));
+  save(JSON.stringify({ ...draft, files }));
 };
-export const forget = () => localStorage.removeItem(KEY);
+export const forget = () => save(null);
 export const kept = (): Writing | null => {
-  const draft = JSON.parse(localStorage.getItem(KEY) ?? "null");
+  const draft = JSON.parse(current ?? "null");
   if (!draft) return null;
   // Those from older versions have no files or title, and plain text.
   const { text, ...others } = draft;

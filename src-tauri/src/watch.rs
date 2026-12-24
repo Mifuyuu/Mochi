@@ -71,7 +71,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use crate::mail::{Body, Change, Draft, Folder, Page};
+    use crate::mail::{Body, Change, Draft, Folder, Page, Profile};
     use crate::service::Server;
     use crate::storage::Store;
 
@@ -85,12 +85,15 @@ mod tests {
         Message {
             id: id.into(),
             from: format!("{id} <{id}@example.com>"),
+            domain: None,
             to: String::new(),
             subject: "Hi".into(),
             preview: String::new(),
             received,
             unread: true,
             starred: false,
+            important: false,
+            spam: false,
             inbox: true,
             trashed: false,
         }
@@ -140,7 +143,7 @@ mod tests {
             unreachable!()
         }
 
-        fn sign_in(&self, _: Option<&str>, _: &AtomicBool) -> Result<String, Error> {
+        fn sign_in(&self, _: Option<&str>, _: &AtomicBool) -> Result<Profile, Error> {
             unreachable!()
         }
 

@@ -1,4 +1,4 @@
-//! Refresh tokens, in the credential store of the system: Credential Manager on Windows, the
+//! Refresh tokens and the key of the [`vault`](crate::vault), in the credential store of the system: Credential Manager on Windows, the
 //! keychain on macOS.
 
 use keyring::{Entry, Error};

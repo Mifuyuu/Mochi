@@ -13,9 +13,10 @@ import { Toaster, toast } from "sonner";
 import * as api from "./api";
 import google from "../assets/google.png";
 import { Button } from "./components/ui/button";
-import { type Beginning, Composer, forget, kept as keptDraft, type Writing } from "./composer";
+import { type Beginning, Composer, forget, kept as keptDraft, loadDraft, type Writing } from "./composer";
 import { MessageList } from "./message-list";
 import { Mochi } from "./mochi";
+import { brandOf } from "./queries";
 import { Reader } from "./reader";
 import { asHtml } from "./rich-text";
 import { Search } from "./search";
@@ -48,6 +49,7 @@ function Accounts({ titleBar }: { titleBar: HTMLElement | null }) {
     queryKey: ["accounts"],
     queryFn: api.accounts,
   });
+  const draft = useQuery<boolean, api.Problem>({ queryKey: ["draft"], queryFn: loadDraft });
   const [chosen, setChosen] = useState<number | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   // Tells an old sign-in, which was cancelled, from the current one.
@@ -84,8 +86,9 @@ function Accounts({ titleBar }: { titleBar: HTMLElement | null }) {
     onError: (problem) => toast.error(problem.message),
   });
 
-  if (accounts.error) return <Failed title="Mochi cannot start" problem={accounts.error} />;
-  if (!accounts.data) return <Waiting>Opening…</Waiting>;
+  const problem = accounts.error ?? draft.error;
+  if (problem) return <Failed title="Mochi cannot start" problem={problem} />;
+  if (!accounts.data || !draft.data) return <Waiting>Opening…</Waiting>;
   if (signingIn) {
     return (
       <div className="flex-1">
@@ -178,6 +181,12 @@ function Mail(props: {
   const pages = list.data?.pages;
   const kept = query ? undefined : saved.data?.filter((message) => isIn(folder, message));
   const messages = pages ? shown(pages, at) : kept?.length ? kept : undefined;
+
+  // As they are listed, not when one is opened: its sender could tell. Those of spam are not asked for.
+  const domains = [...new Set(messages?.map((one) => (!one.spam && one.domain) || ""))].join(" ");
+  useEffect(() => {
+    for (const domain of domains.split(" ")) if (domain) void client.prefetchQuery(brandOf(domain));
+  }, [client, domains]);
 
   const { onAccount } = props;
   useEffect(() => {
@@ -291,13 +300,19 @@ function Mail(props: {
       />
       <div className="mr-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-xl border bg-background text-foreground">
         {settings ? (
-          <Settings accounts={props.accounts} signingOut={props.removing} onSignOut={props.onRemove} />
+          <Settings
+            accounts={props.accounts}
+            signingOut={props.removing}
+            onSignOut={props.onRemove}
+            onSignIn={props.onSignIn}
+          />
         ) : (
           <>
             <MessageList
               // Each folder has its own scroll position.
               key={place}
               title={query ? "Search" : FOLDERS[folder].name}
+              note={query ? undefined : FOLDERS[folder].note}
               sent={at === "sent"}
               empty={query ? `Nothing found for “${query}”` : "No messages"}
               messages={messages}
@@ -318,7 +333,9 @@ function Mail(props: {
                 key={`${account} ${open.id}`}
                 account={account}
                 own={props.account.email}
-                message={open}
+                // One saved earlier does not know its domain.
+                message={messages?.find(({ id }) => id === open.id) ?? open}
+                sent={at === "sent"}
                 onRead={read}
                 onChange={(made) => change([open], made)}
                 onWrite={write}
@@ -360,14 +377,16 @@ type Changing = {
   change: api.Change;
   /** Not asked for by the user, who then need not know that it failed. */
   quiet?: boolean;
+  /** Takes back another one. */
+  undo?: boolean;
 };
 
 /** What the user is told about a change that can be undone, if anything. */
-function told({ messages: { length }, change }: Changing): string | null {
-  if (change.trashed) return length > 1 ? `${length} messages moved to Trash` : "Moved to Trash";
-  if (change.trashed === undefined && change.inbox === false) {
-    return length > 1 ? `${length} messages archived` : "Archived";
-  }
+function told({ messages: { length }, change, undo }: Changing): string | null {
+  if (undo) return null;
+  const to = change.trashed ? "Trash" : change.spam ? "Spam" : change.inbox ? "Inbox" : null;
+  if (to) return length > 1 ? `${length} messages moved to ${to}` : `Moved to ${to}`;
+  if (change.inbox === false) return length > 1 ? `${length} messages archived` : "Archived";
   return length > 1 && change.unread === false ? `${length} messages marked as read` : null;
 }
 
@@ -378,15 +397,26 @@ function undone({ account, messages, change }: Changing): Changing[] {
   for (const message of messages) {
     const before: api.Change = Object.fromEntries(keys.map((key) => [key, message[key]]));
     const name = JSON.stringify(before);
-    if (!all.has(name)) all.set(name, { account, messages: [], change: before });
+    if (!all.has(name)) all.set(name, { account, messages: [], change: before, undo: true });
     all.get(name)!.messages.push({ ...message, ...change });
   }
   return [...all.values()];
 }
 
-/** One that lost its star stays in Starred until a refresh, so that it can get it back. */
-const isIn = (folder: Place, message: api.Message) =>
-  !message.trashed && (folder !== "inbox" || message.inbox);
+/** One that lost its star stays in Starred until a refresh, so that it can get it back. So in Important. */
+function isIn(folder: Place, message: api.Message): boolean {
+  if (folder === "trash") return message.trashed;
+  if (folder === "spam") return message.spam && !message.trashed;
+  if (message.trashed || message.spam) return false;
+  return folder === "inbox" ? message.inbox : folder !== "archive" || !message.inbox;
+}
+
+/** Whether a change brings messages to a folder. */
+function brings(change: api.Change, folder: Place): boolean {
+  if (folder === "archive") return change.inbox === false;
+  if (folder === "trash") return !!change.trashed;
+  return folder !== "sent" && folder !== "search" && !!change[folder];
+}
 
 /** New mail moves messages from one page to the next, so one can be in two. */
 function shown(pages: api.Page[], folder: Place): api.Message[] {
@@ -403,8 +433,7 @@ function changed(data: Pages, folder: Place, messages: api.Message[], change: ap
     messages: page.messages.map((one) => (missing.has(one.id) ? { ...one, ...change } : one)),
   }));
   for (const { id } of pages.flatMap((page) => page.messages)) missing.delete(id);
-  const comes = (folder === "inbox" || folder === "starred") && change[folder];
-  return added({ ...data, pages }, comes ? [...missing.values()].map((one) => ({ ...one, ...change })) : []);
+  return added({ ...data, pages }, brings(change, folder) ? [...missing.values()].map((one) => ({ ...one, ...change })) : []);
 }
 
 const added = (data: Pages, messages: api.Message[]): Pages => ({

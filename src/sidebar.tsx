@@ -1,35 +1,42 @@
-import { Inbox, type LucideIcon, PenLine, Plus, Send, Settings, Star, User } from "lucide-react";
+import { Archive, Inbox, type LucideIcon, OctagonAlert, PenLine, Plus, Send, Settings, ShieldCheck, Star, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { AccountPicture } from "./account-picture";
 import type { Account, Folder } from "./api";
 import { Button } from "./components/ui/button";
 import { cn } from "./lib/utils";
 
-export const FOLDERS: Record<Folder, { name: string; icon: LucideIcon }> = {
+export const FOLDERS: Record<Folder, { name: string; icon: LucideIcon; note?: string }> = {
   inbox: { name: "Inbox", icon: Inbox },
   starred: { name: "Starred", icon: Star },
+  important: { name: "Important", icon: ShieldCheck },
   sent: { name: "Sent", icon: Send },
+  archive: { name: "Archive", icon: Archive },
+  spam: { name: "Spam", icon: OctagonAlert, note: "Gmail deletes spam after 30 days." },
+  trash: { name: "Trash", icon: Trash2, note: "Gmail deletes messages here after 30 days." },
 };
 
 const ITEM =
-  "flex h-8 w-full shrink-0 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground";
+  "flex min-h-8 w-full shrink-0 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground";
 
 function Item(props: {
-  icon: LucideIcon;
+  icon: ReactNode;
   current: boolean;
   onClick: () => void;
   badge?: string | null;
+  title?: string;
   children: ReactNode;
 }) {
   return (
     <button
       type="button"
       onClick={props.onClick}
+      title={props.title}
       aria-current={props.current || undefined}
       className={cn(ITEM, props.current && "bg-sidebar-accent font-medium [&_svg]:text-foreground")}
     >
-      <props.icon />
-      <span className="flex-1 truncate">{props.children}</span>
+      {props.icon}
+      <span className="min-w-0 flex-1 truncate">{props.children}</span>
       {props.badge && <span className="text-xs text-muted-foreground">{props.badge}</span>}
     </button>
   );
@@ -63,30 +70,39 @@ export function Sidebar(props: {
         {props.accounts.map((account) => (
           <Item
             key={account.id}
-            icon={User}
+            // As wide as the icons with its margin, so that the names line up.
+            icon={<AccountPicture account={account} className="-mx-0.5 size-5 text-[10px]" />}
             current={account.id === props.account.id}
             onClick={() => props.onAccount(account.id)}
+            title={account.email}
           >
-            {account.email}
+            {account.name || account.email}
+            {/* People give their accounts the same name. */}
+            {props.accounts.some(({ id, name }) => id !== account.id && name && name === account.name) && (
+              <span className="block truncate pb-1 text-xs text-muted-foreground">{account.email}</span>
+            )}
           </Item>
         ))}
         <button type="button" className={ITEM} onClick={props.onAdd}>
           <Plus /> Add account
         </button>
         <Label>Folders</Label>
-        {(Object.keys(FOLDERS) as Folder[]).map((folder) => (
-          <Item
-            key={folder}
-            icon={FOLDERS[folder].icon}
-            current={!props.settings && folder === props.folder}
-            onClick={() => props.onFolder(folder)}
-            badge={props.unread(folder)}
-          >
-            {FOLDERS[folder].name}
-          </Item>
-        ))}
+        {(Object.keys(FOLDERS) as Folder[]).map((folder) => {
+          const { name, icon: Icon } = FOLDERS[folder];
+          return (
+            <Item
+              key={folder}
+              icon={<Icon />}
+              current={!props.settings && folder === props.folder}
+              onClick={() => props.onFolder(folder)}
+              badge={props.unread(folder)}
+            >
+              {name}
+            </Item>
+          );
+        })}
       </div>
-      <Item icon={Settings} current={props.settings} onClick={props.onSettings}>
+      <Item icon={<Settings />} current={props.settings} onClick={props.onSettings}>
         Settings
       </Item>
     </nav>

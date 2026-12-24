@@ -62,6 +62,7 @@ fn google(answer: impl Fn(&Request) -> (u16, Value) + Send + Sync + 'static) -> 
         consent: format!("{address}/consent"),
         token: format!("{address}/token"),
         revoke: format!("{address}/revoke"),
+        profile: format!("{address}/userinfo"),
         mail: format!("{address}/mail"),
         upload: format!("{address}/upload"),
     };
@@ -97,7 +98,10 @@ fn serve(mut stream: TcpStream, answer: &dyn Fn(&Request) -> (u16, Value), log: 
     let (status, body) = answer(&request);
     let body = body.to_string();
     let length = body.len();
-    let head = format!("HTTP/1.1 {status} X\r\nContent-Length: {length}\r\nConnection: close");
+    // The type is only looked at for the picture of an account.
+    let head = format!(
+        "HTTP/1.1 {status} X\r\nContent-Length: {length}\r\nContent-Type: image/png\r\nConnection: close"
+    );
     write!(stream, "{head}\r\n\r\n{body}").unwrap();
 }
 
@@ -129,7 +133,7 @@ fn count(log: &Log, start: &str) -> usize {
 fn details(id: &str, received: u32) -> Value {
     json!({
         "id": id,
-        "labelIds": ["INBOX", "UNREAD"],
+        "labelIds": ["INBOX", "UNREAD", "IMPORTANT"],
         "snippet": "Tom &amp; Mali &#39;s &amp;lt;3",
         "internalDate": format!("{received}999"),
         "payload": {"headers": [
@@ -151,6 +155,10 @@ fn a_page_has_the_details_of_its_messages_newest_first() {
             (200, json!({"messages": [{"id": "9"}, {"id": "8"}]}))
         }
         "GET /mail/messages?labelIds=SENT&maxResults=50" => (200, json!({})),
+        "GET /mail/messages?labelIds=TRASH&includeSpamTrash=true&maxResults=50"
+        | "GET /mail/messages?q=-in%3Ainbox+-in%3Asent+-in%3Adrafts+-in%3Achats&maxResults=50" => {
+            (200, json!({"messages": [{"id": "6"}]}))
+        }
         "GET /mail/messages?q=from%3Amali+%E0%B8%81%26&maxResults=50&pageToken=p" => {
             (200, json!({"messages": [{"id": "5"}]}))
         }
@@ -175,10 +183,11 @@ fn a_page_has_the_details_of_its_messages_newest_first() {
     assert_eq!(first.to, "me@example.com");
     assert_eq!(first.subject, "(no subject)");
     assert_eq!(first.preview, "Tom & Mali 's &lt;3");
+    assert!(!first.trashed && !first.spam);
     assert_eq!((first.received, first.unread), (119, true));
     assert_eq!(
-        (first.inbox, first.starred, first.trashed),
-        (true, false, false)
+        (first.inbox, first.important, first.starred),
+        (true, true, false)
     );
 
     let ids = ["7".to_string(), "3".into(), "4".into()];
@@ -187,6 +196,10 @@ fn a_page_has_the_details_of_its_messages_newest_first() {
 
     let empty = gmail.page("page@x", Folder::Sent, None).unwrap();
     assert!(empty.messages.is_empty() && empty.next.is_none());
+    for folder in [Folder::Trash, Folder::Archive] {
+        let page = gmail.page("page@x", folder, None).unwrap();
+        assert_eq!(page.messages[0].id, "6");
+    }
     assert_eq!(gmail.newest("page@x").unwrap(), ["9", "8"]);
     let found = gmail.search("page@x", "from:mali ก&", Some("p")).unwrap();
     assert_eq!(found.messages[0].id, "5");
@@ -247,7 +260,7 @@ fn a_rejected_token_is_replaced_once() {
         unread: Some(false),
         inbox: Some(false),
         trashed: Some(true),
-        starred: None,
+        ..Default::default()
     };
     assert_eq!(gmail.change("me@rejected", &["1".into()], trash), Ok(()));
     let read = Change {
@@ -456,7 +469,7 @@ fn browser(url: &str) -> Result<(), String> {
     let query: HashMap<_, _> = url::form_urlencoded::parse(query.as_bytes())
         .into_owned()
         .collect();
-    assert_eq!(query["scope"], auth::SCOPE);
+    assert_eq!(query["scope"], format!("{} {}", auth::SCOPE, auth::PROFILE));
     assert_eq!(query["code_challenge_method"], "S256");
     std::thread::spawn(move || {
         let address = query["redirect_uri"].strip_prefix("http://").unwrap();
@@ -472,11 +485,16 @@ fn browser(url: &str) -> Result<(), String> {
         assert!(get("/?state=wrong&code=stolen").starts_with("HTTP/1.1 404"));
         let state = &query["state"];
         // The made-up server checks the verifier against the challenge.
-        let code = match query.get("login_hint").map(String::as_str) {
-            Some("no@sign") => "error=access_denied".into(),
-            _ => format!("code=4%2F{}", query["code_challenge"]),
+        let (code, title) = match query.get("login_hint").map(String::as_str) {
+            Some("no@sign") => ("error=access_denied".into(), "Mochi stayed outside"),
+            _ => (
+                format!("code=4%2F{}", query["code_challenge"]),
+                "All done here",
+            ),
         };
-        assert!(get(&format!("/?state={state}&{code}")).contains("close this tab"));
+        let shown = get(&format!("/?state={state}&{code}"));
+        assert!(shown.contains(title) && shown.contains("close this tab"));
+        assert!(!shown.contains(&query["code_challenge"]) && !shown.contains("%t"));
     });
     Ok(())
 }
@@ -485,7 +503,22 @@ fn browser(url: &str) -> Result<(), String> {
 fn signing_in_keeps_the_token_and_signing_out_revokes_it() {
     use base64::Engine;
     use sha2::Digest;
-    let (mut gmail, log) = google(|request| match request.line.as_str() {
+    let address = Arc::new(Mutex::new(String::new()));
+    let own = address.clone();
+    let allowed = Arc::new(AtomicBool::new(true));
+    let profile = allowed.clone();
+    let (mut gmail, log) = google(move |request| match request.line.as_str() {
+        "GET /userinfo" if profile.load(Ordering::Relaxed) => {
+            assert_eq!(request.token, "a");
+            let picture = own.lock().unwrap().replace("userinfo", "picture");
+            (200, json!({"name": "มะลิ", "picture": picture}))
+        }
+        "GET /userinfo" => (403, json!({})),
+        // It goes to another server, which must not get the token.
+        "GET /picture" => {
+            assert_eq!(request.token, "");
+            (200, json!(1))
+        }
         "POST /token" => {
             let fields: HashMap<_, _> =
                 url::form_urlencoded::parse(request.body.as_bytes()).collect();
@@ -509,8 +542,18 @@ fn signing_in_keeps_the_token_and_signing_out_revokes_it() {
         line => panic!("{line}"),
     });
     gmail.open_browser = browser;
+    *address.lock().unwrap() = gmail.addresses.profile.clone();
     let go = AtomicBool::new(false);
-    assert_eq!(gmail.sign_in(None, &go), Ok("new@sign".into()));
+    let profile = |name: &str, picture: &str| Profile {
+        email: "new@sign".into(),
+        name: name.into(),
+        picture: picture.into(),
+    };
+    let mali = profile("มะลิ", "data:image/png;base64,MQ==");
+    assert_eq!(gmail.sign_in(None, &go), Ok(mali));
+    // Without a name it works all the same.
+    allowed.store(false, Ordering::Relaxed);
+    assert_eq!(gmail.sign_in(None, &go), Ok(profile("", "")));
     assert_eq!(credentials::load("new@sign"), Ok(Some("kept".into())));
 
     let refused = gmail.sign_in(Some("no@sign"), &go).unwrap_err();

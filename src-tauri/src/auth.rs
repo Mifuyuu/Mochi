@@ -15,6 +15,8 @@ use url::form_urlencoded::Serializer;
 
 /// Reading, sending and labels, but not deleting for good.
 pub const SCOPE: &str = "https://www.googleapis.com/auth/gmail.modify";
+/// The name and picture of the account. Mochi works without them.
+pub const PROFILE: &str = "https://www.googleapis.com/auth/userinfo.profile";
 const TIME_TO_SIGN_IN: Duration = Duration::from_secs(5 * 60);
 
 /// What Google knows the app by. The secret of a desktop app is not confidential, but it is kept
@@ -72,7 +74,7 @@ pub fn ask(
         .append_pair("client_id", &client.id)
         .append_pair("redirect_uri", &redirect)
         .append_pair("response_type", "code")
-        .append_pair("scope", SCOPE)
+        .append_pair("scope", &format!("{SCOPE} {PROFILE}"))
         .append_pair("code_challenge", &challenge)
         .append_pair("code_challenge_method", "S256")
         .append_pair("state", &state);
@@ -127,20 +129,23 @@ fn answer(mut stream: TcpStream, state: &str) -> Option<Result<String, String>> 
         fields.find(|(n, _)| n == name).map(|(_, v)| v.into_owned())
     };
     let ours = field("state").as_deref() == Some(state);
-    let (status, text) = if ours {
-        ("200 OK", "You can close this tab and go back to Mochi.")
+    // Google's answer still has to be checked, so this cannot say yet that all went well.
+    let (status, page) = if !ours {
+        ("404 Not Found", "There is nothing here.".into())
+    } else if field("code").is_some() {
+        let text = "Mochi takes it from here. You can close this tab and go back to it.";
+        ("200 OK", page("yes", "All done here", text))
     } else {
-        ("404 Not Found", "There is nothing here.")
+        let text = "Google did not give it access to the account. You can close this tab, and \
+                    try again in Mochi.";
+        ("200 OK", page("no", "Mochi stayed outside", text))
     };
-    let page = format!(
-        "<!doctype html><meta charset=utf-8><title>Mochi</title>\
-         <p style=\"font:18px system-ui;text-align:center;margin-top:20vh\">{text}"
-    );
     let length = page.len();
     let _ = write!(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {length}\r\n\
-         Connection: close\r\n\r\n{page}"
+         Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:\r\n\
+         Cache-Control: no-store\r\nConnection: close\r\n\r\n{page}"
     );
     ours.then(|| match (field("code"), field("error").as_deref()) {
         (Some(code), _) => Ok(code),
@@ -150,6 +155,14 @@ fn answer(mut stream: TcpStream, state: &str) -> Option<Result<String, String>> 
             error.unwrap_or("no reason given")
         )),
     })
+}
+
+/// What the browser shows at the end. It has no scripts, as the address holds Google's answer.
+fn page(class: &str, title: &str, text: &str) -> String {
+    include_str!("signed-in.html")
+        .replace("%class%", class)
+        .replace("%title%", title)
+        .replace("%text%", text)
 }
 
 fn random() -> Result<String, String> {

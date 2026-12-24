@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>%title% · Mochi</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='2 0 60 64'%3E%3Cpath d='M32 10C48 10 60 21 60 37C60 50 52 54 32 54C12 54 4 50 4 37C4 21 16 10 32 10Z' fill='%23fff0cf' stroke='%23dba663' stroke-width='3'/%3E%3Cpath d='M21 33v.6M43 33v.6' stroke='%235a3820' stroke-width='7' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+/* The colors of the website. */
+:root {
+  color-scheme: light dark;
+  --yolk: light-dark(#ffd873, #4a3512);
+  --soda: light-dark(#b5ddf0, #17394a);
+  --strawberry: light-dark(#ffbcc9, #4f2430);
+  --matcha: light-dark(#cbe6b3, #2a3f1d);
+  --paper: light-dark(#fff, #18110b);
+  --ink: light-dark(#33200f, #fdeed3);
+  --soft: light-dark(#6b5440, #cbb395);
+}
+body {
+  display: grid;
+  grid-template-rows: minmax(13rem, 46vh) auto;
+  min-height: 100vh;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1.125rem/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  text-align: center;
+}
+header {
+  display: grid;
+  place-items: end center;
+  background: var(--yolk);
+}
+.no header {
+  background: var(--soda);
+}
+header svg {
+  width: clamp(10rem, 30vh, 16rem);
+  margin-bottom: -0.7rem;
+  overflow: visible;
+}
+main {
+  padding: clamp(1.5rem, 5vh, 3rem) 1.5rem 2rem;
+}
+h1 {
+  margin: 0;
+  font: 800 clamp(2.25rem, 6vw, 3.75rem) / 1.05 ui-rounded, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: -0.025em;
+}
+p {
+  max-width: 30rem;
+  margin: 1rem auto 0;
+  color: var(--soft);
+  text-wrap: balance;
+}
+.keys {
+  margin-top: clamp(1.5rem, 6vh, 3.5rem);
+}
+.no .keys,
+.no .smile,
+body:not(.no) .flat {
+  display: none;
+}
+ul {
+  display: flex;
+  justify-content: center;
+  gap: 1.75rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+li {
+  color: var(--soft);
+  font-size: 1rem;
+}
+kbd {
+  --fill: var(--yolk);
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  margin: 0 auto 0.7rem;
+  border-radius: 0.9rem;
+  background: var(--fill);
+  box-shadow: 0 0.3rem 0 color-mix(in srgb, var(--fill) 78%, #33200f);
+  color: var(--ink);
+  font: 650 1.25rem system-ui, sans-serif;
+}
+li:first-child kbd {
+  --fill: var(--matcha);
+}
+li:last-child kbd {
+  --fill: var(--strawberry);
+}
+.body {
+  transform-origin: 32px 54px;
+}
+.lids {
+  transform-origin: 32px 33px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fall {
+    animation: fall 0.45s cubic-bezier(0.5, 0, 0.9, 0.6) both;
+  }
+  .shadow {
+    animation: near 0.45s ease-in both;
+    transform-origin: 32px 54px;
+  }
+  .body {
+    animation: land 0.75s 0.43s ease-out both;
+  }
+  .lids {
+    animation: blink 4.6s 1.6s infinite;
+  }
+}
+@keyframes fall {
+  from {
+    transform: translateY(-80px);
+  }
+}
+@keyframes near {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+@keyframes land {
+  18% {
+    transform: scale(1.18, 0.74);
+  }
+  42% {
+    transform: scale(0.92, 1.1);
+  }
+  64% {
+    transform: scale(1.06, 0.95);
+  }
+  82% {
+    transform: scale(0.985, 1.015);
+  }
+}
+@keyframes blink {
+  0%,
+  4%,
+  100% {
+    transform: none;
+  }
+  2% {
+    transform: scaleY(0.1);
+  }
+}
+</style>
+<body class="%class%">
+<header>
+<svg viewBox="-8 8 80 47" aria-hidden="true">
+<clipPath id="body"><path d="M32 10C48 10 60 21 60 37C60 50 52 54 32 54C12 54 4 50 4 37C4 21 16 10 32 10Z"/></clipPath>
+<ellipse class="shadow" cx="32" cy="53.6" rx="29" ry="2.4" fill="#33200f" opacity=".16"/>
+<g class="fall"><g class="body">
+<g clip-path="url(#body)"><path fill="#fbdca4" d="M0 0H64V64H0Z"/><path fill="#fff0cf" transform="translate(-2.5 -4.5)" d="M32 10C48 10 60 21 60 37C60 50 52 54 32 54C12 54 4 50 4 37C4 21 16 10 32 10Z"/></g>
+<path fill="none" stroke="#dba663" stroke-width="1.6" d="M32 10C48 10 60 21 60 37C60 50 52 54 32 54C12 54 4 50 4 37C4 21 16 10 32 10Z"/>
+<path fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" d="M13 24.5q3.2-6 9.5-8.3"/>
+<g fill="none" stroke="#5a3820" stroke-width="2.2" stroke-linecap="round"><path class="lids" stroke-width="6" d="M20.5 33q0 .3 0 .6M43.5 33q0 .3 0 .6"/><path class="smile" d="M27.5 38q2.25 3 4.5 0q2.25 3 4.5 0"/><path class="flat" d="M29.5 39.5h5"/></g>
+</g></g>
+</svg>
+</header>
+<main>
+<h1>%title%</h1>
+<p>%text%</p>
+<div class="keys">
+<p>Three keys to start with</p>
+<ul><li><kbd>E</kbd>Archive</li><li><kbd>S</kbd>Star</li><li><kbd>R</kbd>Reply</li></ul>
+</div>
+</main>

@@ -1,24 +1,9 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Copy, Minus, Moon, Square, Sun, X } from "lucide-react";
-import { type ComponentProps, useEffect, useState, useSyncExternalStore } from "react";
-import { toast } from "sonner";
+import { Copy, Minus, Square, X } from "lucide-react";
+import { type ComponentProps, useEffect, useState } from "react";
 
-import { type Problem, setTheme } from "./api";
 import { cn } from "./lib/utils";
 import { Logo } from "./mochi";
-
-const DARK = "(prefers-color-scheme: dark)";
-
-function useDark() {
-  return useSyncExternalStore(
-    (changed) => {
-      const dark = matchMedia(DARK);
-      dark.addEventListener("change", changed);
-      return () => dark.removeEventListener("change", changed);
-    },
-    () => matchMedia(DARK).matches,
-  );
-}
 
 function useMaximized() {
   const [maximized, setMaximized] = useState(false);
@@ -47,7 +32,6 @@ function WindowButton({ className, ...props }: ComponentProps<"button"> & { "ari
 
 /** `onMiddle` gets the place between the name and the buttons, for others to fill. */
 export function TitleBar({ onMiddle }: { onMiddle: (place: HTMLElement | null) => void }) {
-  const dark = useDark();
   const maximized = useMaximized();
   const window = getCurrentWindow();
   return (
@@ -59,12 +43,6 @@ export function TitleBar({ onMiddle }: { onMiddle: (place: HTMLElement | null) =
         data-tauri-drag-region
         className="flex h-full min-w-0 flex-1 items-center justify-center px-4"
       />
-      <WindowButton
-        aria-label={dark ? "Light theme" : "Dark theme"}
-        onClick={() => setTheme(!dark).catch((e: Problem) => toast.error(e.message))}
-      >
-        {dark ? <Sun /> : <Moon />}
-      </WindowButton>
       <WindowButton aria-label="Minimize" onClick={() => window.minimize()}>
         <Minus />
       </WindowButton>

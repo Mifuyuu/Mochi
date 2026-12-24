@@ -138,7 +138,7 @@ export function Mochi({ asleep = false, children }: { asleep?: boolean; children
           aria-label={sleeping ? "Mochi, asleep" : melted ? "Mochi, dizzy" : "Mochi"}
           className="rounded-3xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         >
-          <svg viewBox="-4 -6 80 64" className={cn("mochi h-32 overflow-visible", sleeping && "mochi-asleep")} aria-hidden>
+          <svg viewBox="-8 8 80 50" className={cn("mochi h-25 overflow-visible", sleeping && "mochi-asleep")} aria-hidden>
             <clipPath id="mochi-body">
               <path d={shape} />
             </clipPath>

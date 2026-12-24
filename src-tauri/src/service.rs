@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use crate::mail::{
-    Account, AccountId, Body, Change, Draft, Error, Folder, Message, MessageId, Page,
+    Account, AccountId, Body, Change, Draft, Error, Folder, Message, MessageId, Page, Profile,
 };
 use crate::storage::Store;
 
@@ -26,8 +26,8 @@ pub trait Server: Send + Sync {
     fn file(&self, email: &str, id: &MessageId, part: &str) -> Result<(String, Vec<u8>), Error>;
     fn change(&self, email: &str, ids: &[MessageId], change: Change) -> Result<(), Error>;
     fn deliver(&self, email: &str, draft: Draft) -> Result<(), Error>;
-    /// Lets the user sign in, suggesting `email`, and returns the address they chose.
-    fn sign_in(&self, email: Option<&str>, cancelled: &AtomicBool) -> Result<String, Error>;
+    /// Lets the user sign in, suggesting `email`, and returns the account they chose.
+    fn sign_in(&self, email: Option<&str>, cancelled: &AtomicBool) -> Result<Profile, Error>;
     fn sign_out(&self, email: &str) -> Result<(), Error>;
 }
 
@@ -61,8 +61,12 @@ impl Service {
 
     /// Adds the account the user signs in to, or signs it in again if it is already there.
     pub fn sign_in(&self, email: Option<&str>, cancelled: &AtomicBool) -> Result<AccountId, Error> {
-        let email = self.server.sign_in(email, cancelled)?;
-        self.store.add_account(&email).map_err(storage)
+        let profile = self.server.sign_in(email, cancelled)?;
+        let account = self.store.add_account(&profile.email).map_err(storage)?;
+        if !profile.name.is_empty() {
+            self.store.set_profile(account, &profile).map_err(storage)?;
+        }
+        Ok(account)
     }
 
     pub fn remove(&self, account: AccountId) -> Result<(), Error> {
@@ -112,7 +116,8 @@ impl Service {
         let start = Instant::now();
         let mut page = self.server.search(&self.email(account)?, query, next)?;
         self.update(account, &mut page, start);
-        page.messages.retain(|message| !message.trashed);
+        page.messages
+            .retain(|message| !message.trashed && !message.spam);
         Ok(page)
     }
 
@@ -136,6 +141,14 @@ impl Service {
 
     pub fn messages(&self, account: AccountId, ids: &[MessageId]) -> Result<Vec<Message>, Error> {
         self.server.messages(&self.email(account)?, ids)
+    }
+
+    pub fn draft(&self) -> Result<Option<String>, Error> {
+        self.store.draft().map_err(storage)
+    }
+
+    pub fn save_draft(&self, draft: Option<&str>) -> Result<(), Error> {
+        self.store.save_draft(draft).map_err(storage)
     }
 
     pub fn set_notify(&self, account: AccountId, notify: bool) -> Result<(), Error> {
@@ -233,13 +246,16 @@ mod tests {
             let message = Message {
                 id: "1".into(),
                 from: String::new(),
+                domain: None,
                 to: String::new(),
                 subject: String::new(),
                 preview: String::new(),
                 received: 0,
                 unread: true,
                 starred: false,
+                important: false,
                 inbox: true,
+                spam: false,
                 trashed: false,
             };
             let messages = vec![message];
@@ -285,7 +301,7 @@ mod tests {
             unreachable!()
         }
 
-        fn sign_in(&self, _: Option<&str>, _: &AtomicBool) -> Result<String, Error> {
+        fn sign_in(&self, _: Option<&str>, _: &AtomicBool) -> Result<Profile, Error> {
             unreachable!()
         }
 

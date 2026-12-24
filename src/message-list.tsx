@@ -1,18 +1,28 @@
-import { Archive, Check, CheckCheck, Loader2, Mail, MailOpen, Minus, RefreshCw, Star, Trash2, X } from "lucide-react";
+import { Archive, Check, CheckCheck, Inbox, Loader2, type LucideIcon, Mail, MailOpen, Minus, OctagonAlert, RefreshCw, ShieldCheck, Star, Trash2, X } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, useEffect, useId, useRef, useState } from "react";
 
-import type { Change, Message, Problem } from "./api";
+import { type Change, type Message, type Problem, TO } from "./api";
 import { Button } from "./components/ui/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuShortcut,
+  ContextMenuTrigger,
+} from "./components/ui/context-menu";
 import { names, shortDate } from "./format";
 import { cn } from "./lib/utils";
 import { useShortcuts } from "./shortcuts";
 import { Failed, Waiting } from "./states";
-import { Tool } from "./tool";
+import { IMPORTANT, Tool } from "./tool";
 
 export function MessageList(props: {
   title: string;
   /** Whether to show who messages went to, instead of who they came from. */
   sent: boolean;
+  /** Said above them, if anything. */
+  note?: string;
   /** Said when there are none. */
   empty: string;
   /** Undefined while there are none to show yet. */
@@ -63,27 +73,29 @@ export function MessageList(props: {
     setPicked(next);
   };
 
+  const change = (messages: Message[], change: Change) => {
+    props.onChange(messages, change);
+    // They leave most lists.
+    if ("inbox" in change && messages.some(({ id }) => picked.has(id))) pickNone();
+  };
   /** What the keys and the buttons above the list change. */
   const targets = some ? chosen : open ? [open] : [];
-  const change = (change: Change) => {
-    props.onChange(targets, change);
-    // It leaves most lists.
-    if (change.inbox === false) pickNone();
-  };
-  const unread = targets.some((message) => message.unread);
-  const starred = targets.every((message) => message.starred);
-  const read = () => change({ unread: !unread });
-  const star = () => change({ starred: !starred });
-  const archive = targets.some((message) => message.inbox) && (() => change({ inbox: false }));
-  const remove = () => change({ trashed: true, inbox: false });
   useShortcuts({
     "ctrl+a": all.length > 0 && pickAll,
     escape: some && pickNone,
-    delete: remove,
-    e: archive,
-    s: star,
-    u: read,
+    ...Object.fromEntries(
+      actions(targets, props.sent).map((action) => [
+        action.shortcut === "Del" ? "delete" : (action.shortcut?.toLowerCase() ?? ""),
+        () => change(targets, action.change),
+      ]),
+    ),
   });
+
+  /** The message whose menu was opened last. */
+  const [aimed, setAimed] = useState("");
+  const [menu, setMenu] = useState(false);
+  // One of the selected stands for all of them.
+  const under = picked.has(aimed) ? chosen : all.filter(({ id }) => id === aimed);
 
   const move = (event: KeyboardEvent) => {
     if (!messages?.length) return;
@@ -115,17 +127,19 @@ export function MessageList(props: {
           </button>
         )}
         {some ? (
-          <div role="toolbar" aria-label="Selected messages" className="flex min-w-0 flex-1 items-center gap-1">
+          <div role="toolbar" aria-label="Selected messages" className="flex min-w-0 flex-1 items-center">
             <span className="flex-1 truncate text-sm font-medium">{chosen.length} selected</span>
-            <Tool
-              icon={unread ? MailOpen : Mail}
-              name={unread ? "Mark as read" : "Mark as unread"}
-              shortcut="U"
-              onClick={read}
-            />
-            <Tool icon={Star} name="Star" shortcut="S" pressed={starred} onClick={star} />
-            {archive && <Tool icon={Archive} name="Archive" shortcut="E" onClick={archive} />}
-            <Tool icon={Trash2} name="Delete" shortcut="Del" onClick={remove} />
+            {actions(chosen, props.sent).map((action) => (
+              <Tool
+                key={action.name}
+                icon={action.icon}
+                name={action.name}
+                shortcut={action.shortcut}
+                pressed={action.undo === undefined ? undefined : action.isOn}
+                on={action.on}
+                onClick={() => change(chosen, action.change)}
+              />
+            ))}
             <Tool icon={X} name="Clear selection" shortcut="Esc" onClick={pickNone} />
           </div>
         ) : (
@@ -152,6 +166,7 @@ export function MessageList(props: {
           </>
         )}
       </div>
+      {props.note && <p className="px-10 pb-2 text-xs text-muted-foreground">{props.note}</p>}
       {props.problem ? (
         <Failed title="Could not load messages" problem={props.problem} onRetry={props.onRetry} />
       ) : !messages ? (
@@ -159,40 +174,114 @@ export function MessageList(props: {
       ) : messages.length === 0 ? (
         <p className="m-auto text-sm text-muted-foreground">{props.empty}</p>
       ) : (
-        <div
-          ref={list}
-          role="listbox"
-          aria-label={props.title}
-          aria-multiselectable
-          aria-activedescendant={open ? `${id}-${open.id}` : undefined}
-          tabIndex={0}
-          onKeyDown={move}
-          className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
-        >
-          {messages.map((message) => (
-            <Row
-              key={message.id}
-              id={`${id}-${message.id}`}
-              message={message}
-              sent={props.sent}
-              open={message.id === open?.id}
-              picked={picked.has(message.id)}
-              picking={some}
-              onPick={(event, ticked) => pick(event, message, ticked)}
-            />
-          ))}
-          {props.next && (
-            <More
-              next={props.next}
-              busy={props.busy}
-              failed={props.moreFailed}
-              onMore={props.onMore}
-            />
-          )}
-        </div>
+        <ContextMenu onOpenChange={setMenu}>
+          <ContextMenuTrigger
+            asChild
+            onContextMenu={(event) => {
+              if ((event.target as Element).closest("[role=option]")) return;
+              // The key for menus is about the open message, and there is none for an empty place.
+              if (open && event.button !== 2) setAimed(open.id);
+              else event.preventDefault();
+            }}
+          >
+            <div
+              ref={list}
+              role="listbox"
+              aria-label={props.title}
+              aria-multiselectable
+              aria-activedescendant={open ? `${id}-${open.id}` : undefined}
+              tabIndex={0}
+              onKeyDown={move}
+              className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+            >
+              {messages.map((message) => (
+                <Row
+                  key={message.id}
+                  id={`${id}-${message.id}`}
+                  message={message}
+                  sent={props.sent}
+                  open={message.id === open?.id}
+                  picked={picked.has(message.id)}
+                  picking={some}
+                  aimed={menu && under.includes(message)}
+                  onPick={(event, ticked) => pick(event, message, ticked)}
+                  onMenu={() => setAimed(message.id)}
+                />
+              ))}
+              {props.next && (
+                <More
+                  next={props.next}
+                  busy={props.busy}
+                  failed={props.moreFailed}
+                  onMore={props.onMore}
+                />
+              )}
+            </div>
+          </ContextMenuTrigger>
+          <ContextMenuContent className="min-w-52">
+            {under.length > 1 && <ContextMenuLabel>{under.length} selected</ContextMenuLabel>}
+            {actions(under, props.sent).map((action) => (
+              <ContextMenuItem key={action.name} onSelect={() => change(under, action.change)}>
+                <action.icon className={cn(action.isOn && (action.on ?? "fill-current text-yellow-500"))} />
+                {(action.isOn && action.undo) || action.name}
+                {action.shortcut && <ContextMenuShortcut>{action.shortcut}</ContextMenuShortcut>}
+              </ContextMenuItem>
+            ))}
+          </ContextMenuContent>
+        </ContextMenu>
       )}
     </section>
   );
+}
+
+type Action = {
+  icon: LucideIcon;
+  name: string;
+  /** What it is called where it takes back what is on. */
+  undo?: string;
+  isOn?: boolean;
+  /** What its icon looks like then, if not golden. */
+  on?: string;
+  shortcut?: string;
+  change: Change;
+};
+
+/** What can be done with these messages, by the keys, the buttons above the list and the menu. */
+function actions(messages: Message[], sent: boolean): Action[] {
+  const unread = messages.some((message) => message.unread);
+  const starred = messages.every((message) => message.starred);
+  const important = messages.every((message) => message.important);
+  const found: Action[] = [
+    {
+      icon: unread ? MailOpen : Mail,
+      name: unread ? "Mark as read" : "Mark as unread",
+      shortcut: "U",
+      change: { unread: !unread },
+    },
+    { icon: Star, name: "Star", undo: "Remove star", isOn: starred, shortcut: "S", change: { starred: !starred } },
+    {
+      icon: ShieldCheck,
+      name: "Mark as important",
+      undo: "Mark as not important",
+      isOn: important,
+      on: IMPORTANT,
+      shortcut: "I",
+      change: { important: !important },
+    },
+  ];
+  if (messages.some((message) => message.inbox && !message.spam)) {
+    found.push({ icon: Archive, name: "Archive", shortcut: "E", change: TO.archive });
+  } else if (!sent) {
+    const spam = messages.every((message) => message.spam && !message.trashed);
+    found.push({ icon: Inbox, name: spam ? "Not spam" : "Move to Inbox", change: TO.inbox });
+  }
+  if (!sent && messages.some((message) => !message.spam && !message.trashed)) {
+    found.push({ icon: OctagonAlert, name: "Report spam", shortcut: "J", change: TO.spam });
+  }
+  if (messages.some((message) => !message.trashed)) {
+    found.push({ icon: Trash2, name: "Delete", shortcut: "Del", change: TO.trash });
+  }
+  return found;
 }
 
 function Row(props: {
@@ -203,7 +292,10 @@ function Row(props: {
   picked: boolean;
   /** Whether any is selected, which shows all the ticks. */
   picking: boolean;
+  /** Whether its menu is open. */
+  aimed: boolean;
   onPick: (event: MouseEvent, ticked: boolean) => void;
+  onMenu: () => void;
 }) {
   const { message } = props;
   const who = props.sent ? `To ${names(message.to)}` : names(message.from);
@@ -215,9 +307,11 @@ function Row(props: {
       aria-selected={props.picking ? props.picked : props.open}
       aria-current={props.open}
       onClick={(event) => props.onPick(event, false)}
+      onContextMenu={props.onMenu}
       className={cn(
         "group/row relative h-[76px] py-2.5 pr-4 pl-10 [contain-intrinsic-size:auto_76px] [content-visibility:auto] hover:bg-muted/50",
         (props.open || props.picked) && "bg-muted hover:bg-muted",
+        props.aimed && "ring-2 ring-ring/50 ring-inset",
       )}
     >
       <span
@@ -239,6 +333,9 @@ function Row(props: {
       </span>
       <div className="flex items-center gap-1.5">
         <span className={cn("flex-1 truncate text-sm", message.unread && "font-semibold")}>{who}</span>
+        {message.important && (
+          <ShieldCheck role="img" aria-label="Important" className={cn("size-3.5 shrink-0", IMPORTANT)} />
+        )}
         {message.starred && (
           <Star role="img" aria-label="Starred" className="size-3 shrink-0 fill-current text-yellow-500" />
         )}
