@@ -5,7 +5,7 @@
 
 Mochi shows the mail of all your Gmail accounts in one window, without a browser tab. It is made with Tauri, Rust and React, and runs on Windows 11. A Mac version is planned but not tried yet.
 
-> Mochi is an early version. You build it and its installer yourself, with your own Google project.
+> Mochi is an early version, still in a trial. [Ask to join](https://mochi-desktop.vercel.app/#access), then get the [installer](https://github.com/Mifuyuu/Mochi-Website/releases/latest).
 
 ## What it does
 
@@ -69,6 +69,8 @@ The whole of it is in the [privacy policy](PRIVACY.md).
 You need [Node.js](https://nodejs.org) 22.12 or newer, [Rust](https://rustup.rs) 1.89 or newer, and the [things Tauri needs](https://tauri.app/start/prerequisites/).
 
 ### 1. Get a Google client
+
+The installers on [the releases page](https://github.com/Mifuyuu/Mochi-Website/releases) come with one. A Mochi that you build yourself needs its own:
 
 1. In the [Google Cloud console](https://console.cloud.google.com), create a project and enable the **Gmail API**.
 2. Set up the OAuth consent screen for external users. Add the scopes `https://www.googleapis.com/auth/gmail.modify` and `https://www.googleapis.com/auth/userinfo.profile` (for the name and picture of the account), and your own address as a test user.

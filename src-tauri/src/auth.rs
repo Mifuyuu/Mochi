@@ -1,7 +1,7 @@
 //! Signing in with Google in the browser: OAuth 2.0 for desktop apps, with PKCE and a redirect to
 //! this computer. <https://developers.google.com/identity/protocols/oauth2/native-app>
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,15 +27,26 @@ pub struct Client {
 }
 
 impl Client {
-    /// Reads the file downloaded from the Google Cloud console.
+    /// Reads the file downloaded from the Google Cloud console. Without one, takes the client that this
+    /// copy of Mochi was built with.
     pub fn load(path: &Path) -> Result<Client, String> {
+        Client::load_or(path, || Client::unlock(KEY, LOCKED))
+    }
+
+    fn load_or(path: &Path, built_in: impl Fn() -> Option<Client>) -> Result<Client, String> {
         let shown = path.display();
-        let text = std::fs::read_to_string(path).map_err(|e| {
-            format!(
-                "Mochi needs the OAuth client file from the Google Cloud console, saved as \
-                 {shown}. It could not be read: {e}"
-            )
-        })?;
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(e) => {
+                let missing = e.kind() == ErrorKind::NotFound;
+                return missing.then(built_in).flatten().ok_or_else(|| {
+                    format!(
+                        "Mochi needs the OAuth client file from the Google Cloud console, saved as \
+                         {shown}. It could not be read: {e}"
+                    )
+                });
+            }
+        };
         let file: Value = serde_json::from_str(&text).unwrap_or_default();
         let field = |name| file["installed"][name].as_str().map(String::from);
         match (field("client_id"), field("client_secret")) {
@@ -45,7 +56,22 @@ impl Client {
             )),
         }
     }
+
+    /// Undoes what `build.rs` did. None if there was no client.
+    fn unlock(key: &[u8], locked: &[u8]) -> Option<Client> {
+        // Or the compiler does it already, and leaves the result in the program.
+        let key = std::hint::black_box(key);
+        let client = locked.iter().zip(key).map(|(a, b)| a ^ b).collect();
+        let client = String::from_utf8(client).ok()?;
+        let (id, secret) = client.split_once('\n')?;
+        Some(Client {
+            id: id.into(),
+            secret: secret.into(),
+        })
+    }
 }
+
+include!(concat!(env!("OUT_DIR"), "/client.rs"));
 
 /// What Google exchanges for tokens.
 pub struct Grant {
@@ -183,4 +209,32 @@ pub fn open_browser(url: &str) -> Result<(), String> {
         .status()
         .map_err(|e| format!("Could not open the browser: {e}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_counts_before_the_built_in_client() {
+        let built_in = || Client::unlock(&[7, 9, 1], &[b'a' ^ 7, b'\n' ^ 9, b'b' ^ 1]);
+        assert!(Client::unlock(&[], &[]).is_none());
+        let path = std::env::temp_dir().join(format!("mochi-client-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let client = Client::load_or(&path, built_in).unwrap();
+        assert_eq!((&*client.id, &*client.secret), ("a", "b"));
+        assert!(Client::load_or(&path, || None).is_err());
+
+        std::fs::write(
+            &path,
+            r#"{"installed":{"client_id":"c","client_secret":"d"}}"#,
+        )
+        .unwrap();
+        let client = Client::load_or(&path, built_in).unwrap();
+        assert_eq!((&*client.id, &*client.secret), ("c", "d"));
+        // One that is damaged is told, not passed over.
+        std::fs::write(&path, "{}").unwrap();
+        assert!(Client::load_or(&path, built_in).is_err());
+        std::fs::remove_file(&path).unwrap();
+    }
 }

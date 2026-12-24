@@ -272,14 +272,14 @@ Phases A to D are complete on Windows 11, first with CPUI and since 2026-12-24 w
 Working on it:
 - Run with `npx tauri dev`. Build with `npx tauri build --no-bundle`, which writes `src-tauri/target/release/mochi.exe`, or with `--bundles nsis` for the installer too. A running `mochi.exe` must be quit first, from its icon near the clock.
 - `npm run dev -- --mode mock` shows the interface with made-up mail at http://localhost:1420, in any browser. `#welcome` shows it without an account and `#read` with everything read.
-- Test with `npm test` (48 tests) and, in `src-tauri`, `cargo test` (46 tests, and two that need `-- --ignored`: one shows a real notification, one asks the internet for real logos). All pass; `cargo fmt --check`, `cargo clippy` and `tsc` are clean.
+- Test with `npm test` (48 tests) and, in `src-tauri`, `cargo test` (47 tests, and two that need `-- --ignored`: one shows a real notification, one asks the internet for real logos). All pass; `cargo fmt --check`, `cargo clippy` and `tsc` are clean.
 - The CPUI version is in `backup/cpui-2026-12-24`, with its program.
 - GitHub checks the libraries in `package-lock.json` and `Cargo.lock` against known vulnerabilities (Dependabot alerts, on since 2026-12-24). It only warns, and changes nothing by itself.
 
 Rust, in `src-tauri/src`:
 - `main.rs`: the window and the commands. `service.rs` joins Gmail and the storage through its `Server` trait, without Tauri.
 - Sign-in, in `auth.rs`: OAuth for desktop apps in the system browser, with PKCE, a random state and a redirect to 127.0.0.1, where `signed-in.html` says how it went, without scripts. The scopes are `gmail.modify`, needed to mark messages read, star, archive and delete them, and to send, and `userinfo.profile` for the name and picture of the account, which Mochi works without. They are asked for at each sign-in only and saved in the database, so a new picture shows after signing in again.
-- The OAuth client file is read from `oauth-client.json` in the app data folder. Never put it in the repository.
+- The Google client is read from `oauth-client.json` in the app data folder. Without that file, Mochi takes the one it was built with: `npm run release` hands the developer's file to `build.rs` (`MOCHI_CLIENT`), which puts it in the program under a random key. That only keeps it from being read or searched for, as no program can hide it from those who take it apart; Google expects this of desktop apps, and it opens nobody's mail. Without the secret, Google refuses (tried on 2026-12-25). If someone misuses it, add a new secret in Google's console, release a version with it, and turn off the old one once most have updated. Never put the file in the repository.
 - Refresh tokens are in Windows Credential Manager or the macOS keychain (`credentials.rs`), access tokens in memory only. Removing an account deletes both and its saved mail, then asks Google to revoke the token.
 - Gmail, in `gmail.rs`: 50 messages a page, 8 requests at a time. Busy answers are retried 3 times with growing waits. Bodies load when a message is opened, which also marks it read in Gmail.
 - New mail, in `watch.rs`: while Mochi runs, with or without its window, it asks for the ids in each inbox every minute (5 units), and for details only of ids it does not know. New messages go to the window, which puts them on top of the list. The first look after the start notifies of nothing.
@@ -340,7 +340,7 @@ Measured on 2026-12-24 (Windows 11, release build):
 
 For other people to use it (`PRIVACY.md`, `TERMS.md`, `LICENSE` and `SECURITY.md` are there since 2026-12-24; all rights are reserved, as the user chose). The public copies are at https://mochi-desktop.vercel.app, from the public repository `Mifuyuu/Mochi-Website`, which Vercel publishes at each push. The website, not the program, uses Vercel Web Analytics and Speed Insights, as the user chose on 2026-12-24. Keep the privacy policy true when something about data changes, in both places. Still missing:
 - A signature for the installer that Windows knows. The one for updates does not count there.
-- A Google client of its own, and Google's review for more than 100 people.
+- Google's review, for more than 100 people.
 - Reports of security problems on GitHub, which need a public repository and “Private vulnerability reporting” turned on.
 
 Known limitations:

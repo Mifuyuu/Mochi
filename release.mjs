@@ -11,6 +11,8 @@ import { basename, join } from "node:path";
 const REPO = "Mifuyuu/Mochi-Website";
 // Never in the repository. Without it, copies that are installed can never be updated again.
 const KEY = join(homedir(), ".tauri", "mochi.key");
+// Neither is this. `build.rs` puts it in the program, so that people can sign in.
+const CLIENT = join(process.env.LOCALAPPDATA, "Mochi Mail", "oauth-client.json");
 
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 const file = `Mochi_${version}_x64-setup.exe`;
@@ -20,9 +22,14 @@ const tauri = (...args) => run(process.execPath, "node_modules/@tauri-apps/cli/t
 run(process.execPath, "licenses.mjs");
 // Rust writes where the source was into the program, and with it the name of the developer's account.
 process.env.CARGO_ENCODED_RUSTFLAGS = [`--remap-path-prefix=${homedir()}=~`, `--remap-path-prefix=${process.cwd()}=mochi`].join("\x1f");
+process.env.MOCHI_CLIENT = CLIENT;
 tauri("build", "--bundles", "nsis");
 const program = readFileSync("src-tauri/target/release/mochi.exe").toString("latin1").replaceAll("\0", "");
-if (program.toLowerCase().includes(basename(homedir()).toLowerCase())) throw new Error("The name of your account is in the program");
+const { client_id, client_secret } = JSON.parse(readFileSync(CLIENT, "utf8")).installed;
+const found = Object.entries({ "name of your account": basename(homedir()), client_id, client_secret }).find(([, text]) =>
+  program.toLowerCase().includes(text.toLowerCase()),
+);
+if (found) throw new Error(`The ${found[0]} can be read in the program`);
 mkdirSync("release", { recursive: true });
 const installer = join("release", file);
 copyFileSync(join("src-tauri/target/release/bundle/nsis", file), installer);
