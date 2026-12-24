@@ -12,6 +12,7 @@ import { Toaster, toast } from "sonner";
 import * as api from "./api";
 import google from "../assets/google.png";
 import { Button } from "./components/ui/button";
+import { Composer, forget, kept as keptDraft, type Writing } from "./composer";
 import { MessageList } from "./message-list";
 import { Mochi } from "./mochi";
 import { Reader } from "./reader";
@@ -69,6 +70,7 @@ function Accounts() {
   const removal = useMutation<unknown, api.Problem, number>({
     mutationFn: api.remove,
     onSuccess: async (_, account) => {
+      if (keptDraft()?.account === account) forget();
       await client.invalidateQueries({ queryKey: ["accounts"] });
       client.removeQueries({ predicate: ({ queryKey }) => queryKey[1] === account });
     },
@@ -131,6 +133,13 @@ function Mail(props: {
   const [opened, setOpened] = useState<{ place: string; message: api.Message } | null>(null);
   const place = `${account} ${folder}`;
   const [settings, setSettings] = useState(false);
+  const [draft, setDraft] = useState<Writing | null>(keptDraft);
+  // It goes with its account.
+  const sender = props.accounts.find(({ id }) => id === draft?.account);
+  const write = (draft: api.Draft) => {
+    if (sender) toast("Send or discard the message you are writing first.");
+    else setDraft({ ...draft, account, start: draft.text });
+  };
   // Going to another folder or account closes the message.
   const open = opened?.place === place && isIn(folder, opened.message) ? opened.message : null;
   const key = ["list", account, folder];
@@ -229,6 +238,7 @@ function Mail(props: {
           setFolder(folder);
         }}
         onAdd={() => props.onSignIn(null)}
+        onCompose={() => write({ to: "", cc: "", bcc: "", subject: "", text: "", answers: null })}
         onSettings={() => setSettings(true)}
       />
       <div className="mr-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-xl border bg-background text-foreground">
@@ -256,6 +266,7 @@ function Mail(props: {
               <Reader
                 key={`${account} ${open.id}`}
                 account={account}
+                own={props.account.email}
                 message={open}
                 onRead={read}
                 onChange={(change) => {
@@ -263,6 +274,7 @@ function Mail(props: {
                   // Showing it would mark it read again.
                   if (change.unread) setOpened(null);
                 }}
+                onReply={write}
                 onSignIn={again}
               />
             ) : (
@@ -279,6 +291,18 @@ function Mail(props: {
           </>
         )}
       </div>
+      {draft && sender && (
+        <Composer
+          draft={draft}
+          from={sender.email}
+          onClose={() => setDraft(null)}
+          onSent={() => {
+            const sent = ["list", draft.account, "sent"];
+            client.setQueryData<Pages>(sent, (data) => data && firstPage(data));
+            void client.invalidateQueries({ queryKey: sent });
+          }}
+        />
+      )}
     </>
   );
 }

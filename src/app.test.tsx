@@ -263,6 +263,68 @@ test("a message can get a star and be unread again", async () => {
   ]);
 });
 
+test("a message is written and sent", async () => {
+  const { mock, calls, user } = open();
+  await user.click(await button("New message"));
+  const form = within(await screen.findByRole("dialog", { name: "New message" }));
+  const send = form.getByRole("button", { name: "Send" });
+  expect(send.hasAttribute("disabled")).toBe(true);
+  await user.type(form.getByLabelText("To"), "mali");
+  await user.click(form.getByRole("button", { name: "Cc and Bcc" }));
+  await user.type(form.getByLabelText("Bcc"), "b@example.com");
+  await user.type(form.getByLabelText("Subject"), "สวัสดี");
+  await user.type(form.getByLabelText("Message"), "Hi{Enter}Me");
+
+  // Nothing is lost if it fails, or if the window is closed.
+  mock.failing.send = { signedOut: false, message: "“mali” is not an email address." };
+  await user.click(send);
+  await form.findByText(/is not an email address/);
+  delete mock.failing.send;
+  cleanup();
+  const again = open();
+  const reopened = within(await screen.findByRole("dialog", { name: "New message" }));
+  await again.user.type(reopened.getByLabelText("To"), "@example.com");
+  await again.user.click(reopened.getByRole("button", { name: "Send" }));
+  await screen.findByText("Sent", { selector: "[data-title]" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(localStorage.length).toBe(0);
+  const draft = { to: "mali@example.com", cc: "", bcc: "b@example.com", subject: "สวัสดี", text: "Hi\nMe", answers: null };
+  expect(calls("send")).toHaveLength(1);
+  expect(again.calls("send")).toEqual([{ account: 1, draft }]);
+});
+
+test("a reply quotes the message, and is discarded only after a question", async () => {
+  const { calls, user } = open();
+  await user.click(await message(/เชียงใหม่/));
+  await user.click(await button("Reply all"));
+  const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
+  await screen.findByRole("dialog", { name: "Reply" });
+  expect(field("To").value).toBe("Mali Suwan <mali@example.com>");
+  expect(field("Cc").value).toBe("Nok <nok@example.com>");
+  expect(field("Subject").value).toBe("Re: ไปเชียงใหม่กันไหม");
+  expect(field("Message").value).toMatch(/^\n\nOn .*, Mali Suwan <mali@example.com> wrote:\n> จอง/);
+  // Ready to write above it.
+  expect(document.activeElement).toBe(field("Message"));
+  await user.keyboard("OK");
+  expect(field("Message").value).toMatch(/^OK\n/);
+
+  // A second one does not take its place.
+  await user.click(await button("New message"));
+  expect(field("Message").value).toMatch(/^OK/);
+  await user.click(await button("Discard"));
+  await user.click(await button("Keep writing"));
+  await user.click(await button("Send"));
+  await waitFor(() => expect(calls("send")).toHaveLength(1));
+  expect(calls("send")[0]).toMatchObject({ account: 1, draft: { answers: "trip" } });
+
+  // One that was not changed needs no question.
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await user.click(await button("Reply"));
+  await user.click(await button("Discard"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(localStorage.length).toBe(0);
+});
+
 test("Mochi sleeps when all is read, wakes when poked, and can be hidden", async () => {
   const mail = { inbox: [], starred: [], sent: [] };
   const { user } = open({ mail });

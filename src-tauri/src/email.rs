@@ -10,7 +10,7 @@ use url::Url;
 
 use crate::mail::{Body, Error, Picture};
 
-const BASE64: GeneralPurpose = GeneralPurpose::new(
+pub const BASE64: GeneralPurpose = GeneralPurpose::new(
     &URL_SAFE,
     GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
 );
@@ -36,6 +36,8 @@ pub fn read(
         html,
         text: texts.collect::<Vec<_>>().join("\n\n"),
         pictures,
+        reply_to: header(payload, "Reply-To").into(),
+        cc: header(payload, "Cc").into(),
     })
 }
 

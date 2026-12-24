@@ -71,7 +71,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use crate::mail::{Body, Change, Folder, Page};
+    use crate::mail::{Body, Change, Draft, Folder, Page};
     use crate::service::Server;
     use crate::storage::Store;
 
@@ -125,6 +125,10 @@ mod tests {
         }
 
         fn change(&self, _: &str, _: &MessageId, _: Change) -> Result<(), Error> {
+            unreachable!()
+        }
+
+        fn deliver(&self, _: &str, _: &Draft) -> Result<(), Error> {
             unreachable!()
         }
 

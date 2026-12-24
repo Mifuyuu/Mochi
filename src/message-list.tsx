@@ -121,7 +121,7 @@ function Row(props: {
         )}
         <span className={cn("flex-1 truncate text-sm", message.unread && "font-semibold")}>{who}</span>
         {message.starred && (
-          <Star role="img" aria-label="Starred" className="size-3 shrink-0 fill-current text-muted-foreground" />
+          <Star role="img" aria-label="Starred" className="size-3 shrink-0 fill-current text-yellow-500" />
         )}
         <span className="text-xs text-muted-foreground">{shortDate(message.received)}</span>
       </div>

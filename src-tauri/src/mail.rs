@@ -83,11 +83,27 @@ impl Change {
 
 /// The body of a message. It comes from anyone: the window must not trust it.
 #[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Body {
     pub html: bool,
     pub text: String,
     /// The pictures that came with the message.
     pub pictures: Vec<Picture>,
+    /// Where the sender wants replies, if not where the message came from.
+    pub reply_to: String,
+    pub cc: String,
+}
+
+/// A message to send, as the user wrote it. The first three are lists of addresses.
+#[derive(Default, Deserialize)]
+pub struct Draft {
+    pub to: String,
+    pub cc: String,
+    pub bcc: String,
+    pub subject: String,
+    pub text: String,
+    /// The message it is a reply to.
+    pub answers: Option<MessageId>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]

@@ -2,6 +2,7 @@
 
 mod auth;
 mod credentials;
+mod draft;
 mod email;
 mod gmail;
 mod mail;
@@ -18,7 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gmail::Gmail;
-use mail::{Account, AccountId, Body, Change, Error, Folder, Message, MessageId, Page};
+use mail::{Account, AccountId, Body, Change, Draft, Error, Folder, Message, MessageId, Page};
 use serde::Serialize;
 use service::Service;
 use storage::Store;
@@ -108,6 +109,11 @@ async fn change(
     change: Change,
 ) -> Result<(), Error> {
     blocking(app, move |_, service| service.change(account, &id, change)).await
+}
+
+#[tauri::command]
+async fn send(app: Shared<'_>, account: AccountId, draft: Draft) -> Result<(), Error> {
+    blocking(app, move |_, service| service.send(account, &draft)).await
 }
 
 #[tauri::command]
@@ -238,6 +244,7 @@ fn main() {
             page,
             body,
             change,
+            send,
             attachment,
             web_picture,
             sign_in,

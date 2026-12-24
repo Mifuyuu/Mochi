@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Archive, type LucideIcon, Mail, Star, Trash2 } from "lucide-react";
+import { Archive, type LucideIcon, Mail, Reply, ReplyAll, Star, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -16,22 +16,25 @@ import {
 } from "./components/ui/alert-dialog";
 import { Avatar, AvatarFallback } from "./components/ui/avatar";
 import { Button } from "./components/ui/button";
-import { longDate, names } from "./format";
+import { longDate, names, recipients } from "./format";
 import { cn } from "./lib/utils";
 import { safeHtml, splitLinks, webAddress } from "./html";
 import { Failed, Waiting } from "./states";
 
 type Props = {
   account: number;
+  /** The address of the account. */
+  own: string;
   message: api.Message;
   /** The body was loaded, so the message has been read. */
   onRead: (message: api.Message) => void;
   onChange: (change: api.Change) => void;
+  onReply: (draft: api.Draft) => void;
   onSignIn: () => void;
 };
 
 /** Give it the message as its key, so that nothing of one message carries over to the next. */
-export function Reader({ account, message, onRead, onChange, onSignIn }: Props) {
+export function Reader({ account, own, message, onRead, onChange, onReply, onSignIn }: Props) {
   const body = useQuery<api.Body, api.Problem>({
     queryKey: ["body", account, message.id],
     queryFn: async () => {
@@ -49,14 +52,33 @@ export function Reader({ account, message, onRead, onChange, onSignIn }: Props) 
   const follow = (address: string, text: string) =>
     webAddress(text) === address ? open(address) : setLeaving(address);
 
+  const article = useRef<HTMLElement>(null);
+  const to = (everyone: boolean) => recipients({ ...message, ...body.data! }, own, everyone);
+  const several = body.data && (to(true).to !== to(false).to || to(true).cc !== "");
+  const reply = (everyone: boolean) => {
+    // The text of an HTML message as it is shown.
+    const shown = article.current?.querySelector("iframe")?.contentDocument?.body?.innerText;
+    const text = (body.data!.html ? (shown ?? "") : body.data!.text).trim().replace(/(\r?\n\s*){3,}/g, "\n\n");
+    const subject = message.subject === "(no subject)" ? "" : message.subject;
+    onReply({
+      ...to(everyone),
+      bcc: "",
+      subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
+      text: `\n\nOn ${longDate(message.received)}, ${message.from} wrote:\n${text.replace(/^/gm, "> ")}\n`,
+      answers: message.id,
+    });
+  };
+
   const from = names(message.from);
   const initials = from.split(/\s+/).slice(0, 2).map((word) => [...word][0]).join("");
   return (
-    <article className="flex min-w-0 flex-1 flex-col">
+    <article ref={article} className="flex min-w-0 flex-1 flex-col">
       <header className="flex flex-col gap-4 px-8 pt-6 pb-5 select-text">
         <div className="flex items-start gap-4">
           <h1 className="min-w-0 flex-1 text-xl font-semibold tracking-tight break-words">{message.subject}</h1>
           <div className="flex gap-1">
+            <Tool icon={Reply} name="Reply" disabled={!body.data} onClick={() => reply(false)} />
+            {several && <Tool icon={ReplyAll} name="Reply all" onClick={() => reply(true)} />}
             <Tool
               icon={Star}
               name="Star"
@@ -275,7 +297,7 @@ function Tool(props: {
       disabled={props.disabled}
       onClick={props.onClick}
     >
-      <props.icon className={cn(props.pressed && "fill-current")} />
+      <props.icon className={cn(props.pressed && "fill-current text-yellow-500")} />
     </Button>
   );
 }

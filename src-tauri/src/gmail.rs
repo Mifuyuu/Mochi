@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use base64::Engine;
 use serde_json::{Value, json};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::{Agent, http::Response};
@@ -14,8 +15,9 @@ use url::form_urlencoded::Serializer;
 use crate::auth::{self, Client};
 #[cfg(not(test))]
 use crate::credentials;
+use crate::draft;
 use crate::email;
-use crate::mail::{Body, Change, Error, Folder, Message, MessageId, Page};
+use crate::mail::{Body, Change, Draft, Error, Folder, Message, MessageId, Page};
 use crate::service::Server;
 #[cfg(test)]
 use tests::credentials;
@@ -24,6 +26,7 @@ use tests::credentials;
 const PAGE_SIZE: usize = 50;
 const CONNECTIONS: usize = 8;
 const RETRIES: u32 = 3;
+const SEND: &str = "messages/send";
 const MAX_ANSWER: u64 = 64 * 1024 * 1024;
 
 struct Addresses {
@@ -122,7 +125,18 @@ impl Gmail {
         let mut retries = 0;
         loop {
             let token = self.access_token(email, rejected.as_deref())?;
-            let (status, answer) = read(self.send(&token, path, body))?;
+            let answer = read(self.send(&token, path, body));
+            // Nobody wants the same mail twice, so an answer that does not tell is not asked again.
+            if path == SEND {
+                match &answer {
+                    Err(error) => return Err(unsure(&error.to_string())),
+                    Ok((status, _)) if *status >= 500 => {
+                        return Err(unsure(&format!("Gmail answered {status}.")));
+                    }
+                    _ => {}
+                }
+            }
+            let (status, answer) = answer?;
             match status {
                 200..300 => return Ok(answer),
                 401 if rejected.is_none() => {
@@ -230,6 +244,24 @@ impl Server for Gmail {
         self.details(email, ids)
     }
 
+    fn deliver(&self, email: &str, draft: &Draft) -> Result<(), Error> {
+        let original = match &draft.answers {
+            None => Value::Null,
+            Some(id) => match self.call(email, &format!("messages/{id}?format=metadata"), None) {
+                // A reply to a deleted message is still a message.
+                Err(Error::NoMessage) => Value::Null,
+                original => original?,
+            },
+        };
+        let mail = draft::write(email, draft, original.get("payload"))?;
+        let mut message = json!({"raw": email::BASE64.encode(mail)});
+        if let Some(thread) = original["threadId"].as_str() {
+            message["threadId"] = thread.into();
+        }
+        self.call(email, SEND, Some(&message))?;
+        Ok(())
+    }
+
     fn body(&self, email: &str, id: &MessageId) -> Result<Body, Error> {
         let message = self.call(email, &format!("messages/{id}?format=full"), None)?;
         email::read(&message["payload"], &|part| {
@@ -305,6 +337,12 @@ impl Server for Gmail {
         }
         Ok(())
     }
+}
+
+fn unsure(reason: &str) -> Error {
+    Error::Failed(format!(
+        "This may or may not have been sent. Look in Sent before you try again. {reason}"
+    ))
 }
 
 /// The ids in a list of messages.

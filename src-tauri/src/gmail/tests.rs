@@ -113,6 +113,8 @@ fn text(text: &str) -> Body {
         html: false,
         text: text.into(),
         pictures: Vec::new(),
+        reply_to: String::new(),
+        cc: String::new(),
     }
 }
 
@@ -296,6 +298,50 @@ fn a_busy_server_is_asked_again_and_a_refusal_is_not() {
             .ends_with("Gmail API is off.")
     );
     assert_eq!(count(&log, "GET /mail/messages/3"), 1);
+}
+
+#[test]
+fn a_reply_is_sent_in_its_thread_and_never_twice() {
+    let (gmail, log) = google(|request| match request.line.as_str() {
+        "POST /token" => token(request),
+        "GET /mail/messages/1?format=metadata" => {
+            let headers = json!([{"name": "Message-ID", "value": "<1@x>"}]);
+            (
+                200,
+                json!({"threadId": "t1", "payload": {"headers": headers}}),
+            )
+        }
+        "GET /mail/messages/gone?format=metadata" => (404, json!({})),
+        "POST /mail/messages/send" => {
+            let body: Value = serde_json::from_str(&request.body).unwrap();
+            let raw = email::bytes(body["raw"].as_str().unwrap()).unwrap();
+            let mail = String::from_utf8(raw).unwrap();
+            assert!(mail.starts_with("From: me@send\r\nTo: a@x.org\r\n"));
+            assert_eq!(
+                body["threadId"] == "t1",
+                mail.contains("In-Reply-To: <1@x>")
+            );
+            let fails = mail.contains("Subject: Fails");
+            (if fails { 503 } else { 200 }, body)
+        }
+        line => panic!("{line}"),
+    });
+    credentials::save("me@send", "r").unwrap();
+    let send = |subject: &str, answers: Option<&str>| {
+        let draft = Draft {
+            to: "a@x.org".into(),
+            subject: subject.into(),
+            answers: answers.map(String::from),
+            ..Default::default()
+        };
+        gmail.deliver("me@send", &draft)
+    };
+    assert_eq!(send("Re: Hi", Some("1")), Ok(()));
+    assert_eq!(send("Re: Hi", Some("gone")), Ok(()));
+    assert_eq!(count(&log, "POST /mail/messages/send"), 2);
+    let error = send("Fails", None).unwrap_err().to_string();
+    assert!(error.contains("Look in Sent"), "{error}");
+    assert_eq!(count(&log, "POST /mail/messages/send"), 3);
 }
 
 #[test]

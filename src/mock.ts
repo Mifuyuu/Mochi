@@ -45,6 +45,8 @@ export function start(changes: Partial<Mock> = {}): Mock {
         html: false,
         text: "จองที่พักไว้ให้แล้ว ดูรายละเอียดได้ที่ https://hotel.example/booking (ห้องละ 900 บาท)\n\nถ้าว่างบอกด้วยนะ\nมะลิ\n",
         pictures: [],
+        replyTo: "",
+        cc: "Nok <nok@example.com>",
       },
       news: {
         html: true,
@@ -56,6 +58,8 @@ export function start(changes: Partial<Mock> = {}): Mock {
           <div class="end"><img src="https://bakery.example/hidden.png"></div><img src="https://bakery.example/pixel.png" width="1" height="1">
           <script>parent.document.title = "broken into"</script>`,
         pictures: [{ cid: "logo", name: "logo.svg", part: null, data: `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><circle cx="4.5" cy="4.5" r="4" fill="#ec4899"/></svg>')}` }],
+        replyTo: "",
+        cc: "",
       },
     },
     pageSize: 50,
@@ -73,7 +77,7 @@ export function start(changes: Partial<Mock> = {}): Mock {
       const all = mock.mail[folder].filter((m) => !m.trashed && (folder === "sent" || m[folder]));
       return { messages: all.slice(from, to), next: to < all.length ? String(to) : null };
     },
-    body: ({ id }) => mock.bodies[id] ?? { html: false, text: "Nothing new here.", pictures: [] },
+    body: ({ id }) => mock.bodies[id] ?? { html: false, text: "Nothing new here.", pictures: [], replyTo: "", cc: "" },
     change: ({ id, change }) => {
       for (const messages of Object.values(mock.mail)) {
         for (const message of messages) if (message.id === id) Object.assign(message, change);

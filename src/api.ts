@@ -21,7 +21,23 @@ export type Change = Partial<Pick<Message, "unread" | "starred" | "inbox" | "tra
 export type Page = { messages: Message[]; next: string | null };
 export type Picture = { cid: string; name: string; part: string | null; data: string | null };
 /** Comes from anyone: never put `text` in the page before `safeHtml`. */
-export type Body = { html: boolean; text: string; pictures: Picture[] };
+export type Body = {
+  html: boolean;
+  text: string;
+  pictures: Picture[];
+  /** Where the sender wants replies, or empty. */
+  replyTo: string;
+  cc: string;
+};
+/** The first three are lists of addresses, and `answers` is the message it is a reply to. */
+export type Draft = {
+  to: string;
+  cc: string;
+  bcc: string;
+  subject: string;
+  text: string;
+  answers: string | null;
+};
 /** Sent when mail arrives. */
 export type NewMail = { account: number; messages: Message[] };
 /** Sent when a notification is selected, which may be about several messages. */
@@ -37,6 +53,7 @@ export const page = (account: number, folder: Folder, next: string | null) =>
 export const body = (account: number, id: string) => invoke<Body>("body", { account, id });
 export const change = (account: number, id: string, change: Change) =>
   invoke("change", { account, id, change });
+export const send = (account: number, draft: Draft) => invoke("send", { account, draft });
 export const attachment = (account: number, id: string, part: string) =>
   invoke<ArrayBuffer>("attachment", { account, id, part });
 export const webPicture = (address: string) => invoke<ArrayBuffer>("web_picture", { address });

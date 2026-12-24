@@ -5,7 +5,9 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use crate::mail::{Account, AccountId, Body, Change, Error, Folder, Message, MessageId, Page};
+use crate::mail::{
+    Account, AccountId, Body, Change, Draft, Error, Folder, Message, MessageId, Page,
+};
 use crate::storage::Store;
 
 /// Where the mail comes from. Accounts are known by their email address.
@@ -19,6 +21,7 @@ pub trait Server: Send + Sync {
     fn body(&self, email: &str, id: &MessageId) -> Result<Body, Error>;
     fn attachment(&self, email: &str, id: &MessageId, part: &str) -> Result<Vec<u8>, Error>;
     fn change(&self, email: &str, id: &MessageId, change: Change) -> Result<(), Error>;
+    fn deliver(&self, email: &str, draft: &Draft) -> Result<(), Error>;
     /// Lets the user sign in, suggesting `email`, and returns the address they chose.
     fn sign_in(&self, email: Option<&str>, cancelled: &AtomicBool) -> Result<String, Error>;
     fn sign_out(&self, email: &str) -> Result<(), Error>;
@@ -154,6 +157,10 @@ impl Service {
         self.store.change(account, id, change).map_err(storage)
     }
 
+    pub fn send(&self, account: AccountId, draft: &Draft) -> Result<(), Error> {
+        self.server.deliver(&self.email(account)?, draft)
+    }
+
     pub fn setting(&self, name: &str) -> Result<Option<String>, Error> {
         self.store.setting(name).map_err(storage)
     }
@@ -227,6 +234,10 @@ mod tests {
             } else {
                 Err(Error::NoMessage)
             }
+        }
+
+        fn deliver(&self, _: &str, _: &Draft) -> Result<(), Error> {
+            unreachable!()
         }
 
         fn sign_in(&self, _: Option<&str>, _: &AtomicBool) -> Result<String, Error> {

@@ -79,27 +79,30 @@ export function Mochi({ asleep = false, children }: { asleep?: boolean; children
         >
           <svg viewBox="-4 -6 80 64" className="h-32 overflow-visible" aria-hidden>
             <defs>
-              <radialGradient id="mochi-ground" className="[stop-color:var(--foreground)]">
-                <stop stopColor="inherit" stopOpacity="0.28" />
-                <stop offset="1" stopColor="inherit" stopOpacity="0" />
+              <radialGradient id="mochi-ground">
+                <stop stopColor="#7a4a1e" stopOpacity="0.38" />
+                <stop offset="1" stopColor="#7a4a1e" stopOpacity="0" />
               </radialGradient>
-              <radialGradient id="mochi-light" cx="0.34" cy="0.16" r="0.62">
-                <stop stopColor="#fff" className="[stop-opacity:0.3] dark:[stop-opacity:1]" />
+              {/* Darker towards the edge, as soft round things are. */}
+              <radialGradient id="mochi-dough" cx="0.42" cy="0.3" r="0.8">
+                <stop stopColor="#fffaec" />
+                <stop offset="0.45" stopColor="#fff0cd" />
+                <stop offset="0.8" stopColor="#fbdca3" />
+                <stop offset="1" stopColor="#eebf7c" />
+              </radialGradient>
+              <radialGradient id="mochi-light">
+                <stop stopColor="#fff" stopOpacity="0.95" />
                 <stop offset="1" stopColor="#fff" stopOpacity="0" />
               </radialGradient>
-              <linearGradient id="mochi-shade" x2="0" y2="1">
-                <stop offset="0.45" stopOpacity="0" />
-                <stop offset="1" stopOpacity="0.13" />
-              </linearGradient>
             </defs>
             <ellipse cx="32" cy="54.5" rx="31" ry="4.5" fill="url(#mochi-ground)" />
             <g ref={body} style={{ transformOrigin: "32px 54px" }}>
-              <path d={BODY} className="fill-primary" />
-              <path d={BODY} fill="url(#mochi-shade)" />
-              <path d={BODY} fill="url(#mochi-light)" />
+              <path d={BODY} fill="url(#mochi-dough)" />
+              <ellipse cx="22" cy="20" rx="12" ry="6.5" transform="rotate(-28 22 20)" fill="url(#mochi-light)" />
               <g
                 ref={eyes}
-                className="mochi-eyes stroke-primary-foreground"
+                className="mochi-eyes"
+                stroke="#5a3820"
                 fill="none"
                 strokeWidth="2.2"
                 strokeLinecap="round"

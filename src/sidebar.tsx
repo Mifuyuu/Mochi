@@ -1,7 +1,8 @@
-import { Inbox, type LucideIcon, Plus, Send, Settings, Star, User } from "lucide-react";
+import { Inbox, type LucideIcon, PenLine, Plus, Send, Settings, Star, User } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { Account, Folder } from "./api";
+import { Button } from "./components/ui/button";
 import { cn } from "./lib/utils";
 
 export const FOLDERS: Record<Folder, { name: string; icon: LucideIcon }> = {
@@ -48,10 +49,14 @@ export function Sidebar(props: {
   onAccount: (account: number) => void;
   onFolder: (folder: Folder) => void;
   onAdd: () => void;
+  onCompose: () => void;
   onSettings: () => void;
 }) {
   return (
     <nav className="flex w-56 shrink-0 flex-col px-2 pb-2">
+      <Button className="mt-2 mb-1" onClick={props.onCompose}>
+        <PenLine /> New message
+      </Button>
       <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
         <Label>Accounts</Label>
         {props.accounts.map((account) => (
