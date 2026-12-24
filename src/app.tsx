@@ -19,6 +19,7 @@ import { Mochi } from "./mochi";
 import { Reader } from "./reader";
 import { Search } from "./search";
 import { Settings } from "./settings";
+import { useShortcuts } from "./shortcuts";
 import { FOLDERS, Sidebar } from "./sidebar";
 import { Failed, Waiting } from "./states";
 import { TitleBar } from "./title-bar";
@@ -148,8 +149,10 @@ function Mail(props: {
   const sender = props.accounts.find(({ id }) => id === draft?.account);
   const write = (draft: Beginning) => {
     if (sender) toast("Send or discard the message you are writing first.");
-    else setDraft({ ...draft, account, start: draft.text, files: [] });
+    else setDraft({ files: [], ...draft, account, start: draft.text });
   };
+  const compose = () => write({ title: "New message", to: "", cc: "", bcc: "", subject: "", text: "", answers: null });
+  useShortcuts({ "ctrl+n": compose });
   // Going to another folder or account closes the message.
   const open = opened?.place === place && isIn(at, opened.message) ? opened.message : null;
   const key = ["list", account, at, query];
@@ -193,36 +196,47 @@ function Mail(props: {
     client.setQueryData<Pages>(key, (data) => data && firstPage(data));
     void list.refetch();
   };
-  const show = ({ account, message, change }: Changing) => {
+  const show = ({ account, messages, change }: Changing) => {
+    const ids = new Set(messages.map((message) => message.id));
     for (const [key, data] of client.getQueriesData<Pages>({ queryKey: ["list", account] })) {
-      if (data) client.setQueryData<Pages>(key, changed(data, key[2] as Place, message, change));
+      if (data) client.setQueryData<Pages>(key, changed(data, key[2] as Place, messages, change));
     }
-    const patch = (one: api.Message) => (one.id === message.id ? { ...one, ...change } : one);
+    const patch = (one: api.Message) => (ids.has(one.id) ? { ...one, ...change } : one);
     client.setQueriesData<api.Message[]>({ queryKey: ["saved", account] }, (messages) => messages?.map(patch));
     setOpened((opened) => opened && { ...opened, message: patch(opened.message) });
   };
   const changing = useMutation<unknown, api.Problem, Changing>({
     // One after the other, so that Gmail ends up with the last one.
     scope: { id: "change" },
-    mutationFn: ({ account, message, change }) => api.change(account, message.id, change),
+    mutationFn: ({ account, messages, change }) =>
+      api.change(account, messages.map((message) => message.id), change),
     onMutate: show,
     onSuccess: (_, made) => {
-      const { trashed, inbox } = made.change;
-      if (!trashed && inbox !== false) return;
-      toast(trashed ? "Moved to Trash" : "Archived", {
+      const words = told(made);
+      if (!words) return;
+      toast(words, {
         duration: 8000,
-        action: { label: "Undo", onClick: () => changing.mutate(undone(made)) },
+        action: { label: "Undo", onClick: () => undone(made).forEach((one) => changing.mutate(one)) },
       });
     },
     onError: (problem, made) => {
       // The message is unread again the next time the folder is loaded.
-      if (made.change.unread === false) return;
-      show(undone(made));
+      if (made.quiet) return;
+      undone(made).forEach(show);
       toast.error(problem.message);
     },
   });
   const read = (message: api.Message) => {
-    if (message.unread) changing.mutate({ account, message, change: { unread: false } });
+    if (message.unread) changing.mutate({ account, messages: [message], change: { unread: false }, quiet: true });
+  };
+  const change = (messages: api.Message[], change: api.Change) => {
+    const keys = Object.keys(change) as (keyof api.Change)[];
+    // Only those that are not so yet, so that Undo leaves the others alone.
+    messages = messages.filter((message) => keys.some((key) => message[key] !== change[key]));
+    if (!messages.length) return;
+    changing.mutate({ account, messages, change });
+    // Showing it would mark it read again.
+    if (change.unread && messages.some(({ id }) => id === open?.id)) setOpened(null);
   };
   const unread = (of: api.Folder) => {
     const pages = client.getQueryData<Pages>(["list", account, of, ""])?.pages;
@@ -267,7 +281,7 @@ function Mail(props: {
           setFolder(folder);
         }}
         onAdd={() => props.onSignIn(null)}
-        onCompose={() => write({ to: "", cc: "", bcc: "", subject: "", text: "", answers: null })}
+        onCompose={compose}
         onSettings={() => setSettings(true)}
       />
       <div className="mr-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-xl border bg-background text-foreground">
@@ -282,13 +296,14 @@ function Mail(props: {
               sent={at === "sent"}
               empty={query ? `Nothing found for “${query}”` : "No messages"}
               messages={messages}
-              open={open?.id ?? null}
+              open={open}
               unread={query ? null : unread(folder)}
               busy={list.isFetching}
               problem={failed}
               next={pages?.at(-1)?.next ?? null}
               moreFailed={list.isFetchNextPageError}
               onOpen={(message) => setOpened({ place, message })}
+              onChange={change}
               onRefresh={refresh}
               onRetry={failed?.signedOut ? again : refresh}
               onMore={() => void list.fetchNextPage()}
@@ -300,19 +315,15 @@ function Mail(props: {
                 own={props.account.email}
                 message={open}
                 onRead={read}
-                onChange={(change) => {
-                  changing.mutate({ account, message: open, change });
-                  // Showing it would mark it read again.
-                  if (change.unread) setOpened(null);
-                }}
-                onReply={write}
+                onChange={(made) => change([open], made)}
+                onWrite={write}
                 onSignIn={again}
               />
             ) : (
               <div className="min-w-0 flex-1">
                 <Mochi asleep={caughtUp}>
                   {caughtUp ? (
-                    <Words title="You’re all caught up">Mochi is taking a nap.</Words>
+                    <Words title="You’re all caught up" />
                   ) : (
                     <Words title="No message selected" />
                   )}
@@ -338,19 +349,35 @@ function Mail(props: {
   );
 }
 
-type Changing = { account: number; message: api.Message; change: api.Change };
-
-/** The change that takes back another one. */
-const undone = ({ account, message, change }: Changing): Changing => {
-  const { unread, starred, inbox, trashed } = message;
-  const before = { unread, starred, inbox, trashed };
-  const keys = Object.keys(change) as (keyof api.Change)[];
-  return {
-    account,
-    message: { ...message, ...change },
-    change: Object.fromEntries(keys.map((key) => [key, before[key]])),
-  };
+type Changing = {
+  account: number;
+  messages: api.Message[];
+  change: api.Change;
+  /** Not asked for by the user, who then need not know that it failed. */
+  quiet?: boolean;
 };
+
+/** What the user is told about a change that can be undone, if anything. */
+function told({ messages: { length }, change }: Changing): string | null {
+  if (change.trashed) return length > 1 ? `${length} messages moved to Trash` : "Moved to Trash";
+  if (change.trashed === undefined && change.inbox === false) {
+    return length > 1 ? `${length} messages archived` : "Archived";
+  }
+  return length > 1 && change.unread === false ? `${length} messages marked as read` : null;
+}
+
+/** The changes that take back another one: several if the messages were not all the same. */
+function undone({ account, messages, change }: Changing): Changing[] {
+  const keys = Object.keys(change) as (keyof api.Change)[];
+  const all = new Map<string, Changing>();
+  for (const message of messages) {
+    const before: api.Change = Object.fromEntries(keys.map((key) => [key, message[key]]));
+    const name = JSON.stringify(before);
+    if (!all.has(name)) all.set(name, { account, messages: [], change: before });
+    all.get(name)!.messages.push({ ...message, ...change });
+  }
+  return [...all.values()];
+}
 
 /** One that lost its star stays in Starred until a refresh, so that it can get it back. */
 const isIn = (folder: Place, message: api.Message) =>
@@ -363,18 +390,16 @@ function shown(pages: api.Page[], folder: Place): api.Message[] {
   return distinct.filter((message) => isIn(folder, message)).sort((a, b) => b.received - a.received);
 }
 
-/** Changes a message in a folder, or adds it if the change brings it there. */
-function changed(data: Pages, folder: Place, message: api.Message, change: api.Change): Pages {
-  if (!data.pages.some((page) => page.messages.some(({ id }) => id === message.id))) {
-    return (folder === "inbox" || folder === "starred") && change[folder] ? added(data, [{ ...message, ...change }]) : data;
-  }
-  return {
-    ...data,
-    pages: data.pages.map((page) => ({
-      ...page,
-      messages: page.messages.map((one) => (one.id === message.id ? { ...one, ...change } : one)),
-    })),
-  };
+/** Changes messages in a folder, and adds those that the change brings there. */
+function changed(data: Pages, folder: Place, messages: api.Message[], change: api.Change): Pages {
+  const missing = new Map(messages.map((message) => [message.id, message]));
+  const pages = data.pages.map((page) => ({
+    ...page,
+    messages: page.messages.map((one) => (missing.has(one.id) ? { ...one, ...change } : one)),
+  }));
+  for (const { id } of pages.flatMap((page) => page.messages)) missing.delete(id);
+  const comes = (folder === "inbox" || folder === "starred") && change[folder];
+  return added({ ...data, pages }, comes ? [...missing.values()].map((one) => ({ ...one, ...change })) : []);
 }
 
 const added = (data: Pages, messages: api.Message[]): Pages => ({

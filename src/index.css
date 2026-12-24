@@ -141,10 +141,18 @@
 }
 
 /* Mochi moves only in answer to something, and then comes to rest. */
-/* Melting, and back. */
+/* From one form to another. */
 .mochi :is(path, ellipse, g) {
   transition: 600ms ease-in-out;
-  transition-property: d, rx, transform;
+  transition-property: d, rx, stroke-width, transform;
+}
+
+.mochi-asleep :is(path, ellipse, g) {
+  transition-duration: 1.6s;
+}
+
+.mochi-body {
+  transform-origin: 32px 54px;
 }
 
 .mochi .mochi-eyes {
@@ -163,16 +171,27 @@
 
 .mochi-z {
   opacity: 0.6;
-  animation: mochi-z 2.4s ease-in-out 3;
+  transform-origin: 52px 14px;
+  animation: mochi-z 4.2s linear infinite backwards;
 }
 
 @keyframes mochi-z {
   from {
     opacity: 0;
-    transform: translate(-3px, 5px);
+    transform: translate(-2px, 4px) scale(0.5);
+  }
+  25% {
+    opacity: 0.9;
   }
   50% {
-    opacity: 1;
+    transform: translate(10px, -9px) scale(0.9) rotate(8deg);
+  }
+  75% {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 0;
+    transform: translate(13px, -24px) scale(1.25) rotate(-6deg);
   }
 }
 

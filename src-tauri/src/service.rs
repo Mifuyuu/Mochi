@@ -24,8 +24,8 @@ pub trait Server: Send + Sync {
     fn attachment(&self, email: &str, id: &MessageId, part: &str) -> Result<Vec<u8>, Error>;
     /// The name and content of a file in a message.
     fn file(&self, email: &str, id: &MessageId, part: &str) -> Result<(String, Vec<u8>), Error>;
-    fn change(&self, email: &str, id: &MessageId, change: Change) -> Result<(), Error>;
-    fn deliver(&self, email: &str, draft: &Draft) -> Result<(), Error>;
+    fn change(&self, email: &str, ids: &[MessageId], change: Change) -> Result<(), Error>;
+    fn deliver(&self, email: &str, draft: Draft) -> Result<(), Error>;
     /// Lets the user sign in, suggesting `email`, and returns the address they chose.
     fn sign_in(&self, email: Option<&str>, cancelled: &AtomicBool) -> Result<String, Error>;
     fn sign_out(&self, email: &str) -> Result<(), Error>;
@@ -40,7 +40,7 @@ pub struct Service {
 
 struct Changed {
     account: AccountId,
-    id: MessageId,
+    ids: Vec<MessageId>,
     change: Change,
     /// When the server had made the change, or none while it is asked to.
     done: Option<Instant>,
@@ -122,9 +122,10 @@ impl Service {
             if changed.account != account || changed.done.is_some_and(|done| done < start) {
                 continue;
             }
-            let mut messages = page.messages.iter_mut();
-            if let Some(message) = messages.find(|message| message.id == changed.id) {
-                changed.change.apply(message);
+            for message in &mut page.messages {
+                if changed.ids.contains(&message.id) {
+                    changed.change.apply(message);
+                }
             }
         }
     }
@@ -163,19 +164,24 @@ impl Service {
         self.server.file(&self.email(account)?, id, part)
     }
 
-    pub fn change(&self, account: AccountId, id: &MessageId, change: Change) -> Result<(), Error> {
+    pub fn change(
+        &self,
+        account: AccountId,
+        ids: &[MessageId],
+        change: Change,
+    ) -> Result<(), Error> {
         let email = self.email(account)?;
         self.changed.lock().unwrap().push(Changed {
             account,
-            id: id.clone(),
+            ids: ids.to_vec(),
             change,
             done: None,
         });
-        let result = self.server.change(&email, id, change);
+        let result = self.server.change(&email, ids, change);
         {
             let mut all = self.changed.lock().unwrap();
             let this = all.iter().position(|changed| {
-                let same = changed.account == account && changed.id == *id;
+                let same = changed.account == account && changed.ids == ids;
                 same && changed.change == change && changed.done.is_none()
             });
             let this = this.expect("only its own call finishes a change");
@@ -185,10 +191,10 @@ impl Service {
             }
         }
         result?;
-        self.store.change(account, id, change).map_err(storage)
+        self.store.change(account, ids, change).map_err(storage)
     }
 
-    pub fn send(&self, account: AccountId, draft: &Draft) -> Result<(), Error> {
+    pub fn send(&self, account: AccountId, draft: Draft) -> Result<(), Error> {
         self.server.deliver(&self.email(account)?, draft)
     }
 
@@ -267,15 +273,15 @@ mod tests {
             unreachable!()
         }
 
-        fn change(&self, _: &str, id: &MessageId, _: Change) -> Result<(), Error> {
-            if id == "1" {
+        fn change(&self, _: &str, ids: &[MessageId], _: Change) -> Result<(), Error> {
+            if ids[0] == "1" {
                 Ok(())
             } else {
                 Err(Error::NoMessage)
             }
         }
 
-        fn deliver(&self, _: &str, _: &Draft) -> Result<(), Error> {
+        fn deliver(&self, _: &str, _: Draft) -> Result<(), Error> {
             unreachable!()
         }
 
@@ -306,7 +312,11 @@ mod tests {
             let page = refresh.join().unwrap().unwrap();
             page.messages.first().map(|message| message.unread)
         };
-        let change = |change| service.change(account, &"1".into(), change).unwrap();
+        let change = |change| {
+            service
+                .change(account, &["1".into(), "3".into()], change)
+                .unwrap()
+        };
         let read = Change {
             unread: Some(false),
             ..Default::default()
@@ -325,9 +335,16 @@ mod tests {
         };
         assert_eq!(unread(&archived_and_back), Some(true));
         // A change that failed is forgotten.
-        let failed = service.change(account, &"2".into(), read);
+        let failed = service.change(account, &["2".into()], read);
         assert_eq!(failed, Err(Error::NoMessage));
-        assert!(service.changed.lock().unwrap().iter().all(|c| c.id == "1"));
+        assert!(
+            service
+                .changed
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|c| c.ids[0] == "1")
+        );
         // An account removed meanwhile gets no mail.
         let other = service.clone();
         let refresh = std::thread::spawn(move || other.refresh(account, Folder::Inbox));

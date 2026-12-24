@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
 import * as api from "./api";
@@ -16,6 +16,7 @@ import {
 } from "./components/ui/alert-dialog";
 import { Button } from "./components/ui/button";
 import { Switch } from "./components/ui/switch";
+import { hide, isHidden } from "./mochi";
 
 export function Settings(props: {
   accounts: api.Account[];
@@ -36,6 +37,7 @@ export function Settings(props: {
       Promise.all([["notifications"], ["accounts"]].map((queryKey) => client.invalidateQueries({ queryKey }))),
   });
   const on = notifications.data ?? true;
+  const [hidden, setHidden] = useState(isHidden);
 
   return (
     <div className="flex-1 overflow-y-auto">
@@ -71,6 +73,18 @@ export function Settings(props: {
               <SignOut email={email} busy={props.signingOut !== null} onSignOut={() => props.onSignOut(id)} />
             </Row>
           ))}
+        </Section>
+        <Section title="Mascot">
+          <Row title="Show Mochi" note="It keeps you company while no message is open.">
+            <Switch
+              aria-label="Show Mochi"
+              checked={!hidden}
+              onCheckedChange={(show) => {
+                hide(!show);
+                setHidden(!show);
+              }}
+            />
+          </Row>
         </Section>
       </div>
     </div>

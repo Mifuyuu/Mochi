@@ -18,9 +18,12 @@ import { Button } from "./components/ui/button";
 import { fileSize } from "./format";
 import { cn } from "./lib/utils";
 
-export type Beginning = Omit<api.Draft, "files">;
-/** A file to send. It has to be chosen again after Mochi was closed, as only its name is kept. */
-type Chosen = { name: string; size: number; file: File | null };
+/**
+ * A file to send. One from this computer has to be chosen again after Mochi was closed, as only its
+ * name is kept. One of a forwarded message stays in Gmail, and `original` tells where.
+ */
+type Chosen = Omit<api.Draft["files"][number], "data"> & { size: number; file: File | null };
+export type Beginning = Omit<api.Draft, "files"> & { title: "New message" | "Reply" | "Forward"; files?: Chosen[] };
 /** `start` is the text it began with, such as the quote in a reply. */
 export type Writing = Beginning & { account: number; start: string; files: Chosen[] };
 
@@ -36,15 +39,16 @@ const keep = (draft: Writing) => {
 export const forget = () => localStorage.removeItem(KEY);
 export const kept = (): Writing | null => {
   const draft = JSON.parse(localStorage.getItem(KEY) ?? "null");
-  // Those from before there were files have none.
-  return draft && { files: [], ...draft };
+  // Those from older versions have no files or title.
+  return draft && { files: [], title: draft.answers ? "Reply" : "New message", ...draft };
 };
 
-const read = ({ name, file }: Chosen) =>
+const read = ({ name, kind, file, original }: Chosen) =>
   new Promise<api.Draft["files"][number]>((resolve, reject) => {
+    if (original) return resolve({ name, kind, data: "", original });
     const reader = new FileReader();
     // After the comma of a “data:” address.
-    reader.onload = () => resolve({ name, kind: file!.type, data: String(reader.result).split(",")[1] ?? "" });
+    reader.onload = () => resolve({ name, kind, data: String(reader.result).split(",")[1] ?? "" });
     // Such as when it was changed or deleted since.
     reader.onerror = () => reject({ signedOut: false, message: `“${name}” could not be read. Attach it again.` });
     reader.readAsDataURL(file!);
@@ -66,7 +70,7 @@ export function Composer(props: {
   };
   const sending = useMutation<unknown, api.Problem>({
     mutationFn: async () => {
-      const { account, start: _, files, ...mail } = draft;
+      const { account, start: _, title: __, files, ...mail } = draft;
       return api.send(account, { ...mail, files: await Promise.all(files.map(read)) });
     },
     onSuccess: () => {
@@ -79,10 +83,9 @@ export function Composer(props: {
   const text = useRef<HTMLTextAreaElement>(null);
   const to = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!props.draft.to) return to.current!.focus();
     // Above the quote.
-    text.current!.focus();
     text.current!.setSelectionRange(0, 0);
+    (props.draft.to ? text : to).current!.focus();
   }, [props.draft]);
 
   const change = (changes: Partial<Writing>) => {
@@ -92,12 +95,12 @@ export function Composer(props: {
   };
   const picker = useRef<HTMLInputElement>(null);
   const attach = (list: FileList | null) => {
-    const chosen = [...(list ?? [])].map((file) => ({ name: file.name, size: file.size, file }));
+    const chosen = [...(list ?? [])].map((file) => ({ name: file.name, kind: file.type, size: file.size, file }));
     // In the place of those with the same name that have to be chosen again.
-    const others = draft.files.filter(({ name, file }) => file || !chosen.some((one) => one.name === name));
+    const others = draft.files.filter(({ name, file, original }) => file || original || !chosen.some((one) => one.name === name));
     change({ files: [...others, ...chosen] });
   };
-  const missing = draft.files.some(({ file }) => !file);
+  const missing = draft.files.some(({ file, original }) => !file && !original);
   const tooLarge = draft.files.reduce((sum, { size }) => sum + size, 0) > MAX_FILES;
   const problem = missing
     ? "Mochi was closed since. Attach the crossed out files again, or remove them."
@@ -110,11 +113,12 @@ export function Composer(props: {
     disabled: sending.isPending,
     onChange: (event: { target: { value: string } }) => change({ [name]: event.target.value }),
   });
+  const { title } = draft;
   const written =
     draft.text !== draft.start ||
-    draft.files.length > 0 ||
-    (!draft.answers && !!(draft.to || draft.cc || draft.bcc || draft.subject));
-  const title = draft.answers ? "Reply" : "New message";
+    draft.files.some(({ original }) => !original) ||
+    (!draft.answers && !!(draft.to || draft.cc || draft.bcc)) ||
+    (title === "New message" && !!draft.subject);
 
   return (
     <section
@@ -186,7 +190,7 @@ export function Composer(props: {
           <ul aria-label="Files" className="flex max-h-24 shrink-0 flex-wrap gap-2 overflow-y-auto px-4 pt-2">
             {draft.files.map((file, i) => (
               <li key={i} className="flex h-7 max-w-full items-center gap-2 rounded-md border pl-2.5 text-xs">
-                <span className={cn("truncate", !file.file && "line-through")}>{file.name}</span>
+                <span className={cn("truncate", !file.file && !file.original && "line-through")}>{file.name}</span>
                 <span className="shrink-0 text-muted-foreground">{fileSize(file.size)}</span>
                 <Button
                   type="button"

@@ -20,14 +20,13 @@ export type Message = {
 export type Change = Partial<Pick<Message, "unread" | "starred" | "inbox" | "trashed">>;
 export type Page = { messages: Message[]; next: string | null };
 export type Picture = { cid: string; name: string; part: string | null; data: string | null };
-/** `part` is its place in the message, and `size` is in bytes. */
-export type File = { part: string; name: string; size: number };
+/** `part` is its place in the message, and `size` is in bytes. One `inText` is a picture that the text shows. */
+export type File = { part: string; name: string; kind: string; size: number; inText: boolean };
 /** Comes from anyone: never put `text` in the page before `safeHtml`. */
 export type Body = {
   html: boolean;
   text: string;
   pictures: Picture[];
-  /** Without the pictures that are part of the text. */
   files: File[];
   /** Where the sender wants replies, or empty. */
   replyTo: string;
@@ -41,8 +40,8 @@ export type Draft = {
   subject: string;
   text: string;
   answers: string | null;
-  /** With their data in base64. */
-  files: { name: string; kind: string; data: string }[];
+  /** With their data in base64, or the message and part to take it from. */
+  files: { name: string; kind: string; data: string; original?: { message: string; part: string } }[];
 };
 /** Sent when mail arrives. */
 export type NewMail = { account: number; messages: Message[] };
@@ -59,8 +58,8 @@ export const page = (account: number, folder: Folder, next: string | null) =>
 export const search = (account: number, query: string, next: string | null) =>
   invoke<Page>("search", { account, query, next });
 export const body = (account: number, id: string) => invoke<Body>("body", { account, id });
-export const change = (account: number, id: string, change: Change) =>
-  invoke("change", { account, id, change });
+export const change = (account: number, ids: string[], change: Change) =>
+  invoke("change", { account, ids, change });
 export const send = (account: number, draft: Draft) => invoke("send", { account, draft });
 /** Saves a file in the Downloads folder, and returns the name it got. */
 export const saveFile = (account: number, id: string, part: string) =>

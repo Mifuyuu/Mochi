@@ -89,7 +89,7 @@ pub struct Body {
     pub text: String,
     /// The pictures that came with the message.
     pub pictures: Vec<Picture>,
-    /// The files that came with it, except pictures that are part of the text.
+    /// The files that came with it.
     pub files: Vec<File>,
     /// Where the sender wants replies, if not where the message came from.
     pub reply_to: String,
@@ -97,12 +97,17 @@ pub struct Body {
 }
 
 #[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct File {
     /// Its place in the message, to fetch it by.
     pub part: String,
     pub name: String,
+    /// Such as `image/png`.
+    pub kind: String,
     /// In bytes.
     pub size: u64,
+    /// Whether it is a picture that the text shows, so that it needs no place in the list.
+    pub in_text: bool,
 }
 
 /// A message to send, as the user wrote it. The first three are lists of addresses.
@@ -127,6 +132,16 @@ pub struct Attached {
     pub kind: String,
     /// In base64.
     pub data: String,
+    /// Where to take the data from instead, for a file of a message that is forwarded.
+    #[serde(default)]
+    pub original: Option<Original>,
+}
+
+/// A file in a message of the same account.
+#[derive(Deserialize)]
+pub struct Original {
+    pub message: MessageId,
+    pub part: String,
 }
 
 #[derive(Debug, PartialEq, Serialize)]

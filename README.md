@@ -11,6 +11,8 @@ Mochi shows the mail of all your Gmail accounts in one window, without a browser
 
 - **Several accounts.** Each signs in through Google in your browser, so Mochi never sees a password.
 - **Read, star, archive and delete.** The list changes at once, and archiving and deleting can be undone.
+- **Many at once.** Tick several messages, or press `Ctrl+A`, then mark them read, star, archive or delete them. Undo brings them all back.
+- **Keys.** `Del` deletes, `E` archives, `S` stars, `U` marks read or unread, `R` replies, `F` forwards, `Ctrl+N` writes and `/` searches. They work with a Thai keyboard too.
 - **Search.** It works like the search in Gmail, with the same words such as `from:` and `has:attachment`.
 - **New mail by itself.** Mochi looks every minute while it is open, and notifies you for the accounts you choose.
 - **Files.** Save what you receive, and send up to 25 MB.
@@ -18,7 +20,7 @@ Mochi shows the mail of all your Gmail accounts in one window, without a browser
 
 ### Write while you read
 
-New messages and replies open in a panel that stays while you look at other mail. If you close Mochi halfway, your text is still there the next time.
+New messages, replies and forwarded mail open in a panel that stays while you look at other mail. If you close Mochi halfway, your text is still there the next time.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/write-dark.webp">
@@ -27,7 +29,7 @@ New messages and replies open in a panel that stays while you look at other mail
 
 ### Meet Mochi
 
-Mochi watches your pointer, squeaks when you poke it, and takes a nap when you have read everything. If you prefer to work alone, you can hide it.
+Mochi watches your pointer, squeaks when you poke it, and takes a nap when you have read everything. If you prefer to work alone, you can hide it in Settings.
 
 <table>
   <tr>
@@ -95,7 +97,7 @@ With a free Cloudflare account, `npm run worker` sets up a small Worker of your 
 
 ## Not there yet
 
-Forwarding, formatted text, signatures, an installer, and notifications while Mochi is closed.
+Formatted text, signatures, an installer, and notifications while Mochi is closed.
 
 ---
 

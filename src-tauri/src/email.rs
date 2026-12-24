@@ -91,11 +91,13 @@ fn find_files(part: &Value, found: &mut Vec<File>) {
         .get(..6)
         .is_some_and(|start| start.eq_ignore_ascii_case("inline"));
     let in_text = kind.starts_with("image/") && inline && !header(part, "Content-ID").is_empty();
-    if !name.is_empty() && !in_text {
+    if !name.is_empty() {
         found.push(File {
             part: part["partId"].as_str().unwrap_or_default().into(),
             name: name.into(),
+            kind: kind.into(),
             size: part["body"]["size"].as_u64().unwrap_or_default(),
+            in_text,
         });
     }
 }
@@ -256,7 +258,7 @@ mod tests {
     }
 
     #[test]
-    fn files_are_listed_without_the_pictures_of_the_text() {
+    fn files_are_listed_and_tell_which_are_pictures_of_the_text() {
         let picture = |id: &str, place: &str| {
             json!({
                 "partId": id, "mimeType": "image/png", "filename": "p.png", "body": {"size": 5},
@@ -273,8 +275,16 @@ mod tests {
         let inner = json!({"partId": "1", "parts": [picture("1.1", "INLINE; x"), pdf]});
         let mail = json!({"partId": "", "parts": [inner, picture("2", "attachment")]});
         let files = read(&mail).files;
-        let files: Vec<_> = files.iter().map(|f| (&*f.part, &*f.name, f.size)).collect();
-        assert_eq!(files, [("1.2", "x.pdf", 7), ("2", "p.png", 5)]);
+        let files = files.iter();
+        let files: Vec<_> = files
+            .map(|f| (&*f.part, &*f.name, &*f.kind, f.size, f.in_text))
+            .collect();
+        let expected = [
+            ("1.1", "p.png", "image/png", 5, true),
+            ("1.2", "x.pdf", "application/pdf", 7, false),
+            ("2", "p.png", "image/png", 5, false),
+        ];
+        assert_eq!(files, expected);
         assert_eq!(super::part(&mail, "1.2").unwrap()["filename"], "x.pdf");
         assert!(super::part(&mail, "3").is_none());
     }

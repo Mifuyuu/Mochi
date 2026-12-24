@@ -1,6 +1,8 @@
 import { Search as Glass, X } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { useShortcuts } from "./shortcuts";
+
 /** Gmail does the search, so its operators work too, such as `from:mali has:attachment`. */
 export function Search(props: {
   /** The address of the account that is searched. */
@@ -21,6 +23,7 @@ export function Search(props: {
     setText("");
     props.onSearch("");
   };
+  useShortcuts({ slash: () => input.current!.focus() });
   return (
     <form
       role="search"

@@ -119,15 +119,15 @@ async fn body(app: Shared<'_>, account: AccountId, id: MessageId) -> Result<Body
 async fn change(
     app: Shared<'_>,
     account: AccountId,
-    id: MessageId,
+    ids: Vec<MessageId>,
     change: Change,
 ) -> Result<(), Error> {
-    blocking(app, move |_, service| service.change(account, &id, change)).await
+    blocking(app, move |_, service| service.change(account, &ids, change)).await
 }
 
 #[tauri::command]
 async fn send(app: Shared<'_>, account: AccountId, draft: Draft) -> Result<(), Error> {
-    blocking(app, move |_, service| service.send(account, &draft)).await
+    blocking(app, move |_, service| service.send(account, draft)).await
 }
 
 fn downloads(window: &AppHandle) -> Result<PathBuf, Error> {

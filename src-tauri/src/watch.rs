@@ -132,11 +132,11 @@ mod tests {
             unreachable!()
         }
 
-        fn change(&self, _: &str, _: &MessageId, _: Change) -> Result<(), Error> {
+        fn change(&self, _: &str, _: &[MessageId], _: Change) -> Result<(), Error> {
             unreachable!()
         }
 
-        fn deliver(&self, _: &str, _: &Draft) -> Result<(), Error> {
+        fn deliver(&self, _: &str, _: Draft) -> Result<(), Error> {
             unreachable!()
         }
 

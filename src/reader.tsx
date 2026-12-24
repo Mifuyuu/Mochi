@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Archive, Download, Loader2, type LucideIcon, Mail, Reply, ReplyAll, Star, Trash2 } from "lucide-react";
+import { Archive, Download, Forward, Loader2, Mail, Reply, ReplyAll, Star, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -18,9 +18,10 @@ import { Avatar, AvatarFallback } from "./components/ui/avatar";
 import { Button } from "./components/ui/button";
 import type { Beginning } from "./composer";
 import { fileSize, longDate, names, recipients } from "./format";
-import { cn } from "./lib/utils";
-import { safeHtml, splitLinks, webAddress } from "./html";
+import { safeHtml, shownText, splitLinks, webAddress } from "./html";
+import { useShortcuts } from "./shortcuts";
 import { Failed, Waiting } from "./states";
+import { Tool } from "./tool";
 
 type Props = {
   account: number;
@@ -30,12 +31,12 @@ type Props = {
   /** The body was loaded, so the message has been read. */
   onRead: (message: api.Message) => void;
   onChange: (change: api.Change) => void;
-  onReply: (draft: Beginning) => void;
+  onWrite: (draft: Beginning) => void;
   onSignIn: () => void;
 };
 
 /** Give it the message as its key, so that nothing of one message carries over to the next. */
-export function Reader({ account, own, message, onRead, onChange, onReply, onSignIn }: Props) {
+export function Reader({ account, own, message, onRead, onChange, onWrite, onSignIn }: Props) {
   const body = useQuery<api.Body, api.Problem>({
     queryKey: ["body", account, message.id],
     queryFn: async () => {
@@ -56,19 +57,50 @@ export function Reader({ account, own, message, onRead, onChange, onReply, onSig
   const article = useRef<HTMLElement>(null);
   const to = (everyone: boolean) => recipients({ ...message, ...body.data! }, own, everyone);
   const several = body.data && (to(true).to !== to(false).to || to(true).cc !== "");
-  const reply = (everyone: boolean) => {
-    // The text of an HTML message as it is shown.
-    const shown = article.current?.querySelector("iframe")?.contentDocument?.body?.innerText;
-    const text = (body.data!.html ? (shown ?? "") : body.data!.text).trim().replace(/(\r?\n\s*){3,}/g, "\n\n");
-    const subject = message.subject === "(no subject)" ? "" : message.subject;
-    onReply({
+  const quoted = (links: boolean) => {
+    const page = article.current?.querySelector("iframe")?.contentDocument;
+    const text = body.data!.html ? (page ? shownText(page, links) : "") : body.data!.text;
+    return text.trim().replace(/(\r?\n\s*){3,}/g, "\n\n");
+  };
+  const subject = message.subject === "(no subject)" ? "" : message.subject;
+  const reply = (everyone: boolean) =>
+    onWrite({
+      title: "Reply",
       ...to(everyone),
       bcc: "",
       subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
-      text: `\n\nOn ${longDate(message.received)}, ${message.from} wrote:\n${text.replace(/^/gm, "> ")}\n`,
+      text: `\n\nOn ${longDate(message.received)}, ${message.from} wrote:\n${quoted(false).replace(/^/gm, "> ")}\n`,
       answers: message.id,
     });
+  const forward = () => {
+    const head = [
+      "---------- Forwarded message ----------",
+      `From: ${message.from}`,
+      `Date: ${longDate(message.received)}`,
+      `Subject: ${subject}`,
+      `To: ${message.to}`,
+      ...(body.data!.cc ? [`Cc: ${body.data!.cc}`] : []),
+    ];
+    onWrite({
+      title: "Forward",
+      to: "",
+      cc: "",
+      bcc: "",
+      subject: /^fwd?:/i.test(subject) ? subject : `Fwd: ${subject}`,
+      text: `\n\n${head.join("\n")}\n\n${quoted(true)}\n`,
+      answers: null,
+      // With the pictures of the text, as it goes on without them.
+      files: body.data!.files.map(({ part, name, kind, size }) => ({
+        name,
+        kind,
+        size,
+        file: null,
+        original: { message: message.id, part },
+      })),
+    });
   };
+  useShortcuts({ r: !!body.data && (() => reply(false)), f: !!body.data && forward });
+  const files = body.data?.files.filter(({ inText }) => !inText) ?? [];
 
   const from = names(message.from);
   const initials = from.split(/\s+/).slice(0, 2).map((word) => [...word][0]).join("");
@@ -78,11 +110,13 @@ export function Reader({ account, own, message, onRead, onChange, onReply, onSig
         <div className="flex items-start gap-4">
           <h1 className="min-w-0 flex-1 text-xl font-semibold tracking-tight break-words">{message.subject}</h1>
           <div className="flex gap-1">
-            <Tool icon={Reply} name="Reply" disabled={!body.data} onClick={() => reply(false)} />
+            <Tool icon={Reply} name="Reply" shortcut="R" disabled={!body.data} onClick={() => reply(false)} />
             {several && <Tool icon={ReplyAll} name="Reply all" onClick={() => reply(true)} />}
+            <Tool icon={Forward} name="Forward" shortcut="F" disabled={!body.data} onClick={forward} />
             <Tool
               icon={Star}
               name="Star"
+              shortcut="S"
               pressed={message.starred}
               onClick={() => onChange({ starred: !message.starred })}
             />
@@ -90,11 +124,14 @@ export function Reader({ account, own, message, onRead, onChange, onReply, onSig
             <Tool
               icon={Mail}
               name="Mark as unread"
+              shortcut="U"
               disabled={message.unread}
               onClick={() => onChange({ unread: true })}
             />
-            {message.inbox && <Tool icon={Archive} name="Archive" onClick={() => onChange({ inbox: false })} />}
-            <Tool icon={Trash2} name="Delete" onClick={() => onChange({ trashed: true, inbox: false })} />
+            {message.inbox && (
+              <Tool icon={Archive} name="Archive" shortcut="E" onClick={() => onChange({ inbox: false })} />
+            )}
+            <Tool icon={Trash2} name="Delete" shortcut="Del" onClick={() => onChange({ trashed: true, inbox: false })} />
           </div>
         </div>
         <div className="flex items-center gap-3">
@@ -108,9 +145,9 @@ export function Reader({ account, own, message, onRead, onChange, onReply, onSig
           </div>
           <time className="text-xs text-muted-foreground">{longDate(message.received)}</time>
         </div>
-        {!!body.data?.files.length && (
+        {files.length > 0 && (
           <ul aria-label="Files" className="flex max-h-28 flex-wrap gap-2 overflow-y-auto">
-            {body.data.files.map((file) => (
+            {files.map((file) => (
               <li key={file.part} className="max-w-full">
                 <SaveFile account={account} id={message.id} file={file} />
               </li>
@@ -299,9 +336,16 @@ function HtmlBody({ account, id, body, onLink }: ContentProps) {
     };
     document.addEventListener("click", click);
     document.addEventListener("auxclick", click);
+    // What is pressed in the frame does not reach the app. Ctrl+A selects the text of the message.
+    const press = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.code === "KeyA") return;
+      if (!window.dispatchEvent(new KeyboardEvent("keydown", event))) event.preventDefault();
+    };
+    document.addEventListener("keydown", press);
     return () => {
       document.removeEventListener("click", click);
       document.removeEventListener("auxclick", click);
+      document.removeEventListener("keydown", press);
     };
   }, [document]);
 
@@ -315,28 +359,5 @@ function HtmlBody({ account, id, body, onLink }: ContentProps) {
       onLoad={(event) => setDocument(event.currentTarget.contentDocument)}
       className="min-h-0 flex-1 border-t bg-white"
     />
-  );
-}
-
-function Tool(props: {
-  icon: LucideIcon;
-  name: string;
-  /** For one that is on or off. */
-  pressed?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      aria-label={props.name}
-      title={props.name}
-      aria-pressed={props.pressed}
-      disabled={props.disabled}
-      onClick={props.onClick}
-    >
-      <props.icon className={cn(props.pressed && "fill-current text-yellow-500")} />
-    </Button>
   );
 }

@@ -190,21 +190,25 @@ impl Store {
         save.commit()
     }
 
-    pub fn change(&self, account: AccountId, id: &MessageId, change: Change) -> Result<()> {
-        self.db().execute(
-            "UPDATE message SET unread = coalesce(?3, unread), starred = coalesce(?4, starred),
-                 inbox = coalesce(?5, inbox), trashed = coalesce(?6, trashed)
-             WHERE account = ?1 AND id = ?2",
-            params![
-                account,
-                id,
-                change.unread,
-                change.starred,
-                change.inbox,
-                change.trashed
-            ],
-        )?;
-        Ok(())
+    pub fn change(&self, account: AccountId, ids: &[MessageId], change: Change) -> Result<()> {
+        let mut db = self.db();
+        let changes = db.transaction()?;
+        for id in ids {
+            changes.execute(
+                "UPDATE message SET unread = coalesce(?3, unread), starred = coalesce(?4, starred),
+                     inbox = coalesce(?5, inbox), trashed = coalesce(?6, trashed)
+                 WHERE account = ?1 AND id = ?2",
+                params![
+                    account,
+                    id,
+                    change.unread,
+                    change.starred,
+                    change.inbox,
+                    change.trashed
+                ],
+            )?;
+        }
+        changes.commit()
     }
 
     pub fn setting(&self, name: &str) -> Result<Option<String>> {
@@ -314,7 +318,7 @@ mod tests {
             ..mail("x", 1)
         };
         store.save_messages(2, Folder::Inbox, &[theirs]).unwrap();
-        store.change(1, &"x".into(), READ).unwrap();
+        store.change(1, &["x".into()], READ).unwrap();
 
         let (ours, theirs) = (
             store.messages(1, Folder::Inbox).unwrap(),
@@ -363,7 +367,7 @@ mod tests {
         assert_eq!(ids(&store, 1, Folder::Inbox), ["new", "mid", "old"]);
 
         // The server decides what is read, as it may be marked unread elsewhere.
-        store.change(1, &"new".into(), READ).unwrap();
+        store.change(1, &["new".into()], READ).unwrap();
         store
             .save_messages(1, Folder::Inbox, &[mail("new", 3)])
             .unwrap();
@@ -385,7 +389,7 @@ mod tests {
             store.save_messages(1, folder, &[mail("x", 1)]).unwrap();
         }
         let after = |change| {
-            store.change(1, &"x".into(), change).unwrap();
+            store.change(1, &["x".into()], change).unwrap();
             [Folder::Inbox, Folder::Starred].map(|folder| ids(&store, 1, folder).len())
         };
         let inbox = |inbox| Change {

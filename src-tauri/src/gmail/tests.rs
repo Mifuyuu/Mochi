@@ -5,6 +5,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 
 use super::*;
+use crate::mail::{Attached, Original};
 
 /// Stands in for the credential store of the system, which has its own test. Each test uses its
 /// own addresses.
@@ -233,6 +234,12 @@ fn a_rejected_token_is_replaced_once() {
             assert_eq!(body, trash);
             (200, json!({}))
         }
+        "POST /mail/messages/batchModify" if request.token == "1" => {
+            let body: Value = serde_json::from_str(&request.body).unwrap();
+            let read = json!({"ids": ["1", "2"], "addLabelIds": [], "removeLabelIds": ["UNREAD"]});
+            assert_eq!(body, read);
+            (204, json!(null))
+        }
         _ => (401, json!({"error": {"code": 401}})),
     });
     credentials::save("me@rejected", "r").unwrap();
@@ -242,7 +249,13 @@ fn a_rejected_token_is_replaced_once() {
         trashed: Some(true),
         starred: None,
     };
-    assert_eq!(gmail.change("me@rejected", &"1".into(), trash), Ok(()));
+    assert_eq!(gmail.change("me@rejected", &["1".into()], trash), Ok(()));
+    let read = Change {
+        unread: Some(false),
+        ..Default::default()
+    };
+    let both = ["1".into(), "2".into()];
+    assert_eq!(gmail.change("me@rejected", &both, read), Ok(()));
     assert_eq!(count(&log, "POST /token"), 2);
     // A new token does not help here.
     let refused = gmail.body("me@rejected", &"2".into());
@@ -347,7 +360,7 @@ fn a_reply_is_sent_in_its_thread_and_never_twice() {
             answers: answers.map(String::from),
             ..Default::default()
         };
-        gmail.deliver("me@send", &draft)
+        gmail.deliver("me@send", draft)
     };
     assert_eq!(send("Re: Hi", Some("1")), Ok(()));
     assert_eq!(send("Re: Hi", Some("gone")), Ok(()));
@@ -377,6 +390,48 @@ fn a_file_is_found_by_its_place() {
     assert_eq!(file("1"), Ok(("a.pdf".into(), b"ho".to_vec())));
     assert_eq!(file("2"), Ok(("b.txt".into(), b"hi".to_vec())));
     assert!(file("3").is_err());
+}
+
+#[test]
+fn files_of_a_forwarded_message_go_with_it() {
+    let (gmail, log) = google(|request| match request.line.as_str() {
+        "POST /token" => token(request),
+        "GET /mail/messages/1?format=full" => {
+            let file = json!({"partId": "2", "filename": "b.txt", "body": {"data": "aGk_"}});
+            (200, json!({"payload": {"partId": "", "parts": [file]}}))
+        }
+        "GET /mail/messages/gone?format=full" => (404, json!({})),
+        "POST /upload/messages/send?uploadType=multipart" => {
+            assert!(request.body.contains("filename=\"b.txt\"\r\n"));
+            let file =
+                "Content-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\naGk/\r\n";
+            assert!(request.body.contains(file), "{}", request.body);
+            (200, json!({}))
+        }
+        line => panic!("{line}"),
+    });
+    credentials::save("me@forward", "r").unwrap();
+    let forward = |message: &str| {
+        let file = Attached {
+            name: "b.txt".into(),
+            kind: "text/plain".into(),
+            data: String::new(),
+            original: Some(Original {
+                message: message.into(),
+                part: "2".into(),
+            }),
+        };
+        let draft = Draft {
+            to: "a@x.org".into(),
+            files: vec![file],
+            ..Default::default()
+        };
+        gmail.deliver("me@forward", draft)
+    };
+    assert_eq!(forward("1"), Ok(()));
+    let gone = forward("gone").unwrap_err().to_string();
+    assert!(gone.contains("b.txt"), "{gone}");
+    assert_eq!(count(&log, "POST /upload/messages/send"), 1);
 }
 
 #[test]

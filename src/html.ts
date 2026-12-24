@@ -107,3 +107,18 @@ const LINK =
 
 /** Splits plain text at the web addresses in it, which are every second piece. */
 export const splitLinks = (text: string) => text.split(LINK);
+
+/** The text of a message as it is shown, with the addresses behind its links if `links`. */
+export function shownText(page: Document, links: boolean): string {
+  const added = [...page.querySelectorAll<HTMLAnchorElement>("a[href]")].map((link) => {
+    const address = webAddress(link.getAttribute("href")!);
+    const words = link.innerText?.trim();
+    const more = links && address && words && webAddress(words) !== address ? ` <${address}>` : "";
+    const text = page.createTextNode(more);
+    link.after(text);
+    return text;
+  });
+  const text = page.body.innerText ?? "";
+  for (const one of added) one.remove();
+  return text;
+}

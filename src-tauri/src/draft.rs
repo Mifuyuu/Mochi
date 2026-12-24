@@ -278,6 +278,7 @@ mod tests {
             name: name.into(),
             kind: kind.into(),
             data: data.into(),
+            original: None,
         };
         let mut draft = draft("a@x.org", "", "Hi");
         draft.files = vec![

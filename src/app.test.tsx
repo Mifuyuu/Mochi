@@ -35,7 +35,8 @@ beforeEach(() => {
   URL.createObjectURL = () => "blob:picture";
   URL.revokeObjectURL = () => {};
   Element.prototype.scrollIntoView = () => {};
-  Element.prototype.animate = vi.fn();
+  Element.prototype.getAnimations = () => [];
+  Element.prototype.animate = vi.fn(() => ({ cancel() {} }) as Animation);
 });
 
 afterEach(() => {
@@ -85,7 +86,7 @@ test("opening a message shows it and marks it as read", async () => {
   await user.click(await message(/เชียงใหม่/));
   await screen.findByText(/ถ้าว่างบอกด้วยนะ/);
   await screen.findByText("1+ unread");
-  expect(calls("change")).toEqual([{ account: 1, id: "trip", change: { unread: false } }]);
+  expect(calls("change")).toEqual([{ account: 1, ids: ["trip"], change: { unread: false } }]);
   // The keys go on from there, and the first link is the address itself.
   await user.click(screen.getByRole("link", { name: "https://hotel.example/booking" }));
   expect(calls("open_link")).toEqual([{ address: "https://hotel.example/booking" }]);
@@ -216,12 +217,12 @@ test("archived and deleted messages leave the list, and can come back", async ()
   await screen.findByText("Moved to Trash");
   await user.click(await button(/^Starred/));
   await screen.findByText("No messages");
-  const changes = calls("change").map(({ id, change }) => [id, change]);
+  const changes = calls("change").map(({ ids, change }) => [ids, change]);
   expect(changes).toEqual([
-    ["news", { unread: false }],
-    ["news", { inbox: false }],
-    ["news", { inbox: true }],
-    ["bill", { trashed: true, inbox: false }],
+    [["news"], { unread: false }],
+    [["news"], { inbox: false }],
+    [["news"], { inbox: true }],
+    [["bill"], { trashed: true, inbox: false }],
   ]);
 });
 
@@ -264,6 +265,85 @@ test("a message can get a star and be unread again", async () => {
     { unread: false },
     { starred: false },
   ]);
+});
+
+test("several messages are selected and changed at once", async () => {
+  const { calls, user } = open();
+  const rows = () => screen.getAllByRole("option");
+  await message(/Your bill/);
+  await user.keyboard("{Control>}");
+  await user.click(await message(/เชียงใหม่/));
+  await user.click(await message(/Your bill/));
+  await user.keyboard("{/Control}");
+  await screen.findByText("2 selected");
+  expect(calls("body")).toEqual([]);
+  // Keys do nothing while the user writes.
+  await user.type(screen.getByRole("textbox", { name: "Search mail" }), "e{Delete}{Escape}");
+  screen.getByRole("listbox").focus();
+  await user.keyboard("{Delete}");
+  await screen.findByText("2 messages moved to Trash");
+  expect(screen.queryByRole("option", { name: /Your bill/ })).toBeNull();
+  await user.click(await button("Undo"));
+  await message(/Your bill/);
+
+  // From one to another with Shift, and the tick takes one out again.
+  await user.click(within(rows()[0]!).getByTitle("Select"));
+  await user.keyboard("{Shift>}");
+  await user.click(rows()[3]!);
+  await user.keyboard("{/Shift}");
+  await screen.findByText("4 selected");
+  await user.click(within(rows()[3]!).getByTitle("Select"));
+  await user.click(within(screen.getByRole("toolbar")).getByRole("button", { name: "Star" }));
+  // Only those without one get a star.
+  await waitFor(() => expect(calls("change").at(-1)).toMatchObject({ ids: ["trip", "news"], change: { starred: true } }));
+  await user.keyboard("{Escape}");
+  await screen.findByRole("heading", { name: "Inbox" });
+
+  await user.click(await button("Mark all that are shown as read"));
+  await screen.findByText("2 messages marked as read");
+  expect(screen.queryByRole("img", { name: "Unread" })).toBeNull();
+  await user.keyboard("{Control>}a{/Control}");
+  await screen.findByText("50 selected");
+  expect(screen.getByRole("checkbox").getAttribute("aria-checked")).toBe("true");
+  // Opening one ends the selection, so that the keys are about that one.
+  await user.click(await message(/Older message 1 /));
+  expect(screen.queryByRole("toolbar")).toBeNull();
+  // The key with E types this in Thai.
+  fireEvent.keyDown(document.body, { key: "ำ", code: "KeyE" });
+  await screen.findByText("Archived");
+  const changes = calls("change").map(({ ids, change }) => [ids, change]);
+  expect(changes).toEqual([
+    [["trip", "bill"], { trashed: true, inbox: false }],
+    [["trip", "bill"], { trashed: false, inbox: true }],
+    [["trip", "news"], { starred: true }],
+    [["trip", "news"], { unread: false }],
+    [["old0"], { inbox: false }],
+  ]);
+});
+
+test("undoing puts back what each message was", async () => {
+  const { mock, calls, user } = open();
+  await message(/Your bill/);
+  mock.mail.inbox[1]!.inbox = false;
+  await user.type(screen.getByRole("textbox", { name: "Search mail" }), "example{Enter}");
+  await screen.findByRole("heading", { name: "Search" });
+  await user.click(await screen.findByRole("checkbox", { name: "Select all" }));
+  mock.failing.change = { signedOut: false, message: "No connection" };
+  await user.click(await button("Delete"));
+  await screen.findByText("No connection");
+  await message(/Three new mochi/);
+  delete mock.failing.change;
+  await user.keyboard("{Control>}a{/Control}{Delete}");
+  await screen.findByText(/messages moved to Trash/);
+  await user.click(await button("Undo"));
+  await message(/Three new mochi/);
+  await waitFor(() => expect(calls("change")).toHaveLength(4));
+  const back = calls("change").slice(2).map(({ ids, change }) => [(ids as string[]).includes("news"), change]);
+  expect(back).toEqual([
+    [false, { trashed: false, inbox: true }],
+    [true, { trashed: false, inbox: false }],
+  ]);
+  expect(screen.queryByText("Archived")).toBeNull();
 });
 
 test("a message is written and sent", async () => {
@@ -326,6 +406,38 @@ test("a reply quotes the message, and is discarded only after a question", async
   await user.click(await button("Discard"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(localStorage.length).toBe(0);
+});
+
+test("a message is forwarded with its files", async () => {
+  const { calls, user } = open();
+  await user.click(await message(/เชียงใหม่/));
+  await screen.findByText(/ถ้าว่างบอกด้วยนะ/);
+  expect(screen.queryByText("ห้องพัก.jpg")).toBeNull();
+  await user.keyboard("f");
+  const form = within(await screen.findByRole("dialog", { name: "Forward" }));
+  const field = (name: string) => form.getByLabelText<HTMLInputElement>(name);
+  expect(document.activeElement).toBe(field("To"));
+  expect(field("Subject").value).toBe("Fwd: ไปเชียงใหม่กันไหม");
+  expect(field("Message").value).toMatch(/^\n\n-+ Forwarded message -+\nFrom: Mali Suwan <mali@example.com>\nDate: .*\nSubject: ไปเชียงใหม่กันไหม\nTo: me@example.com\nCc: Nok <nok@example.com>\n\nจองที่พัก/);
+  // The picture of the text goes along too.
+  form.getByText("ห้องพัก.jpg");
+  await user.click(form.getByRole("button", { name: "Remove แผนที่.png" }));
+  await user.type(field("To"), "nok@example.com");
+  cleanup();
+
+  // Its files are still there after a restart.
+  const again = open();
+  await again.user.click(await button("Send"));
+  await waitFor(() => expect(again.calls("send")).toHaveLength(1));
+  const file = (part: string, name: string, kind: string) => ({ name, kind, data: "", original: { message: "trip", part } });
+  expect(again.calls("send")[0]).toMatchObject({
+    draft: {
+      to: "nok@example.com",
+      answers: null,
+      files: [file("1", "ใบจองที่พัก.pdf", "application/pdf"), file("3", "ห้องพัก.jpg", "image/jpeg")],
+    },
+  });
+  expect(calls("send")).toEqual([]);
 });
 
 test("files of a message are saved", async () => {
@@ -414,9 +526,15 @@ test("Mochi sleeps when all is read, wakes when poked, and can be hidden", async
   act(() => void vi.advanceTimersByTime(4000));
   vi.useRealTimers();
   await button("Mochi, asleep");
-  await user.click(await button("Hide Mochi"));
-  expect(screen.queryByRole("button", { name: "Mochi" })).toBeNull();
-  await user.click(await button("Show Mochi"));
+  const toggle = async () => {
+    await user.click(await button("Settings"));
+    await user.click(await screen.findByRole("switch", { name: "Show Mochi" }));
+    await user.click(await button("Inbox"));
+    await screen.findByText("You’re all caught up");
+  };
+  await toggle();
+  expect(screen.queryByRole("button", { name: /^Mochi/ })).toBeNull();
+  await toggle();
   await button(/^Mochi/);
 });
 

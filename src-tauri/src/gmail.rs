@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use base64::prelude::{BASE64_STANDARD, Engine};
 use serde_json::{Value, json};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::{Agent, http::Response};
@@ -284,7 +285,22 @@ impl Server for Gmail {
         self.details(email, ids)
     }
 
-    fn deliver(&self, email: &str, draft: &Draft) -> Result<(), Error> {
+    fn deliver(&self, email: &str, mut draft: Draft) -> Result<(), Error> {
+        for file in &mut draft.files {
+            let Some(original) = file.original.take() else {
+                continue;
+            };
+            let content = match self.file(email, &original.message, &original.part) {
+                Err(Error::NoMessage) => {
+                    let name = &file.name;
+                    return Err(Error::Failed(format!(
+                        "The message with “{name}” is no longer in Gmail. Remove the file to send the rest."
+                    )));
+                }
+                file => file?.1,
+            };
+            file.data = BASE64_STANDARD.encode(content);
+        }
         let original = match &draft.answers {
             None => Value::Null,
             Some(id) => match self.call(email, &format!("messages/{id}?format=metadata"), None) {
@@ -293,7 +309,7 @@ impl Server for Gmail {
                 original => original?,
             },
         };
-        let mail = draft::write(email, draft, original.get("payload"))?;
+        let mail = draft::write(email, &draft, original.get("payload"))?;
         let about = match original["threadId"].as_str() {
             Some(thread) => json!({"threadId": thread}),
             None => json!({}),
@@ -335,7 +351,7 @@ impl Server for Gmail {
         ))
     }
 
-    fn change(&self, email: &str, id: &MessageId, change: Change) -> Result<(), Error> {
+    fn change(&self, email: &str, ids: &[MessageId], change: Change) -> Result<(), Error> {
         let labels = [
             ("UNREAD", change.unread),
             ("STARRED", change.starred),
@@ -346,8 +362,16 @@ impl Server for Gmail {
             let labels = labels.iter().filter(move |(_, to)| *to == Some(value));
             labels.map(|(label, _)| *label).collect::<Vec<_>>()
         };
-        let change = json!({"addLabelIds": set_to(true), "removeLabelIds": set_to(false)});
-        self.call(email, &format!("messages/{id}/modify"), Some(&change))?;
+        let mut change = json!({"addLabelIds": set_to(true), "removeLabelIds": set_to(false)});
+        if let [id] = ids {
+            self.call(email, &format!("messages/{id}/modify"), Some(&change))?;
+            return Ok(());
+        }
+        // Costs as much as 10 single ones, for up to 1,000 messages.
+        for ids in ids.chunks(1000) {
+            change["ids"] = json!(ids);
+            self.call(email, "messages/batchModify", Some(&change))?;
+        }
         Ok(())
     }
 

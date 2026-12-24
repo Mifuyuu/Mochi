@@ -1,11 +1,13 @@
-import { Loader2, RefreshCw, Star } from "lucide-react";
-import { type KeyboardEvent, useEffect, useId, useRef } from "react";
+import { Archive, Check, CheckCheck, Loader2, Mail, MailOpen, Minus, RefreshCw, Star, Trash2, X } from "lucide-react";
+import { type KeyboardEvent, type MouseEvent, useEffect, useId, useRef, useState } from "react";
 
-import type { Message, Problem } from "./api";
+import type { Change, Message, Problem } from "./api";
 import { Button } from "./components/ui/button";
 import { names, shortDate } from "./format";
 import { cn } from "./lib/utils";
+import { useShortcuts } from "./shortcuts";
 import { Failed, Waiting } from "./states";
+import { Tool } from "./tool";
 
 export function MessageList(props: {
   title: string;
@@ -15,7 +17,7 @@ export function MessageList(props: {
   empty: string;
   /** Undefined while there are none to show yet. */
   messages: Message[] | undefined;
-  open: string | null;
+  open: Message | null;
   unread: string | null;
   busy: boolean;
   problem: Problem | null;
@@ -23,18 +25,70 @@ export function MessageList(props: {
   next: string | null;
   moreFailed: boolean;
   onOpen: (message: Message) => void;
+  onChange: (messages: Message[], change: Change) => void;
   onRefresh: () => void;
   onRetry: () => void;
   onMore: () => void;
 }) {
-  const { messages, open, onOpen } = props;
+  const { messages, open } = props;
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  /** Where a selection with Shift starts. */
+  const start = useRef("");
+
+  const all = props.problem ? [] : (messages ?? []);
+  const chosen = all.filter((message) => picked.has(message.id));
+  const some = chosen.length > 0;
+  const pickAll = () => setPicked(new Set(all.map((message) => message.id)));
+  const pickNone = () => setPicked(new Set());
+  const onOpen = (message: Message) => {
+    start.current = message.id;
+    pickNone();
+    props.onOpen(message);
+  };
+  const pick = (event: MouseEvent, message: Message, ticked: boolean) => {
+    if (event.shiftKey) {
+      const at = (id: string) => all.findIndex((message) => message.id === id);
+      const [from, to] = [Math.max(at(start.current), 0), at(message.id)].sort((a, b) => a - b);
+      return setPicked(new Set(all.slice(from, to! + 1).map((message) => message.id)));
+    }
+    const add = event.ctrlKey || event.metaKey;
+    if (!ticked && !add) return onOpen(message);
+    start.current = message.id;
+    const next = new Set(chosen.map((message) => message.id));
+    // Ctrl adds to the open one, as elsewhere.
+    if (add && !some && open && open.id !== message.id) next.add(open.id);
+    if (!next.delete(message.id)) next.add(message.id);
+    setPicked(next);
+  };
+
+  /** What the keys and the buttons above the list change. */
+  const targets = some ? chosen : open ? [open] : [];
+  const change = (change: Change) => {
+    props.onChange(targets, change);
+    // It leaves most lists.
+    if (change.inbox === false) pickNone();
+  };
+  const unread = targets.some((message) => message.unread);
+  const starred = targets.every((message) => message.starred);
+  const read = () => change({ unread: !unread });
+  const star = () => change({ starred: !starred });
+  const archive = targets.some((message) => message.inbox) && (() => change({ inbox: false }));
+  const remove = () => change({ trashed: true, inbox: false });
+  useShortcuts({
+    "ctrl+a": all.length > 0 && pickAll,
+    escape: some && pickNone,
+    delete: remove,
+    e: archive,
+    s: star,
+    u: read,
+  });
 
   const move = (event: KeyboardEvent) => {
     if (!messages?.length) return;
     const last = messages.length - 1;
-    const at = messages.findIndex((message) => message.id === open);
+    const at = messages.findIndex((message) => message.id === open?.id);
     const to = { ArrowDown: Math.min(at + 1, last), ArrowUp: Math.max(at - 1, 0), Home: 0, End: last }[
       event.key
     ];
@@ -46,19 +100,57 @@ export function MessageList(props: {
 
   return (
     <section className="flex w-[330px] shrink-0 flex-col border-r">
-      <div className="flex items-center gap-2 px-4 pt-4 pb-3">
-        <h1 className="flex-1 text-2xl font-semibold tracking-tight">{props.title}</h1>
-        {props.unread && <span className="text-xs text-muted-foreground">{props.unread} unread</span>}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Refresh"
-          title="Refresh"
-          disabled={props.busy}
-          onClick={props.onRefresh}
-        >
-          <RefreshCw className={cn(props.busy && "animate-spin")} />
-        </Button>
+      <div className="relative flex h-15 shrink-0 items-center gap-1 pt-1 pr-3 pl-10">
+        {all.length > 0 && (
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={some && (chosen.length === all.length || "mixed")}
+            aria-label="Select all"
+            title="Select all that are shown (Ctrl+A)"
+            onClick={chosen.length === all.length ? pickNone : pickAll}
+            className="absolute left-3 rounded outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <Tick on={some} partly={chosen.length < all.length} />
+          </button>
+        )}
+        {some ? (
+          <div role="toolbar" aria-label="Selected messages" className="flex min-w-0 flex-1 items-center gap-1">
+            <span className="flex-1 truncate text-sm font-medium">{chosen.length} selected</span>
+            <Tool
+              icon={unread ? MailOpen : Mail}
+              name={unread ? "Mark as read" : "Mark as unread"}
+              shortcut="U"
+              onClick={read}
+            />
+            <Tool icon={Star} name="Star" shortcut="S" pressed={starred} onClick={star} />
+            {archive && <Tool icon={Archive} name="Archive" shortcut="E" onClick={archive} />}
+            <Tool icon={Trash2} name="Delete" shortcut="Del" onClick={remove} />
+            <Tool icon={X} name="Clear selection" shortcut="Esc" onClick={pickNone} />
+          </div>
+        ) : (
+          <>
+            <h1 className="flex-1 truncate text-2xl font-semibold tracking-tight">{props.title}</h1>
+            {props.unread && <span className="mr-1 text-xs text-muted-foreground">{props.unread} unread</span>}
+            {all.some((message) => message.unread) && (
+              <Tool
+                icon={CheckCheck}
+                name="Mark all that are shown as read"
+                onClick={() => props.onChange(all, { unread: false })}
+              />
+            )}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Refresh"
+              title="Refresh"
+              disabled={props.busy}
+              onClick={props.onRefresh}
+            >
+              <RefreshCw className={cn(props.busy && "animate-spin")} />
+            </Button>
+          </>
+        )}
       </div>
       {props.problem ? (
         <Failed title="Could not load messages" problem={props.problem} onRetry={props.onRetry} />
@@ -71,7 +163,8 @@ export function MessageList(props: {
           ref={list}
           role="listbox"
           aria-label={props.title}
-          aria-activedescendant={open ? `${id}-${open}` : undefined}
+          aria-multiselectable
+          aria-activedescendant={open ? `${id}-${open.id}` : undefined}
           tabIndex={0}
           onKeyDown={move}
           className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
@@ -82,8 +175,10 @@ export function MessageList(props: {
               id={`${id}-${message.id}`}
               message={message}
               sent={props.sent}
-              selected={message.id === open}
-              onClick={() => onOpen(message)}
+              open={message.id === open?.id}
+              picked={picked.has(message.id)}
+              picking={some}
+              onPick={(event, ticked) => pick(event, message, ticked)}
             />
           ))}
           {props.next && (
@@ -104,8 +199,11 @@ function Row(props: {
   id: string;
   message: Message;
   sent: boolean;
-  selected: boolean;
-  onClick: () => void;
+  open: boolean;
+  picked: boolean;
+  /** Whether any is selected, which shows all the ticks. */
+  picking: boolean;
+  onPick: (event: MouseEvent, ticked: boolean) => void;
 }) {
   const { message } = props;
   const who = props.sent ? `To ${names(message.to)}` : names(message.from);
@@ -114,14 +212,32 @@ function Row(props: {
     <div
       id={props.id}
       role="option"
-      aria-selected={props.selected}
-      onClick={props.onClick}
-      className="h-[76px] px-4 py-2.5 [contain-intrinsic-size:auto_76px] [content-visibility:auto] hover:bg-muted/50 aria-selected:bg-muted"
+      aria-selected={props.picking ? props.picked : props.open}
+      aria-current={props.open}
+      onClick={(event) => props.onPick(event, false)}
+      className={cn(
+        "group/row relative h-[76px] py-2.5 pr-4 pl-10 [contain-intrinsic-size:auto_76px] [content-visibility:auto] hover:bg-muted/50",
+        (props.open || props.picked) && "bg-muted hover:bg-muted",
+      )}
     >
-      <div className="flex items-center gap-1.5">
+      <span
+        title="Select"
+        onClick={(event) => {
+          event.stopPropagation();
+          props.onPick(event, true);
+        }}
+        className="absolute inset-y-0 left-0 flex w-10 justify-center pt-3"
+      >
+        <Tick on={props.picked} className={cn(!props.picking && "hidden group-hover/row:grid")} />
         {message.unread && (
-          <span role="img" aria-label="Unread" className="size-2 shrink-0 rounded-full bg-primary" />
+          <span
+            role="img"
+            aria-label="Unread"
+            className={cn("mt-1 size-2 rounded-full bg-primary group-hover/row:hidden", props.picking && "hidden")}
+          />
         )}
+      </span>
+      <div className="flex items-center gap-1.5">
         <span className={cn("flex-1 truncate text-sm", message.unread && "font-semibold")}>{who}</span>
         {message.starred && (
           <Star role="img" aria-label="Starred" className="size-3 shrink-0 fill-current text-yellow-500" />
@@ -131,6 +247,20 @@ function Row(props: {
       <div className={cn("truncate text-sm", !message.unread && "text-muted-foreground")}>{message.subject}</div>
       <div className="truncate text-xs leading-5 text-muted-foreground">{message.preview}</div>
     </div>
+  );
+}
+
+function Tick({ on, partly, className }: { on: boolean; partly?: boolean; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "grid size-4 place-items-center rounded border border-muted-foreground/60 [&_svg]:size-3 [&_svg]:stroke-3",
+        on && "border-primary bg-primary text-primary-foreground",
+        className,
+      )}
+    >
+      {on && (partly ? <Minus /> : <Check />)}
+    </span>
   );
 }
 

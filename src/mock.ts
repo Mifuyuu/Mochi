@@ -46,8 +46,9 @@ export function start(changes: Partial<Mock> = {}): Mock {
         text: "จองที่พักไว้ให้แล้ว ดูรายละเอียดได้ที่ https://hotel.example/booking (ห้องละ 900 บาท)\n\nถ้าว่างบอกด้วยนะ\nมะลิ\n",
         pictures: [],
         files: [
-          { part: "1", name: "ใบจองที่พัก.pdf", size: 248_000 },
-          { part: "2", name: "แผนที่.png", size: 1_900_000 },
+          { part: "1", name: "ใบจองที่พัก.pdf", kind: "application/pdf", size: 248_000, inText: false },
+          { part: "2", name: "แผนที่.png", kind: "image/png", size: 1_900_000, inText: false },
+          { part: "3", name: "ห้องพัก.jpg", kind: "image/jpeg", size: 90_000, inText: true },
         ],
         replyTo: "",
         cc: "Nok <nok@example.com>",
@@ -88,9 +89,9 @@ export function start(changes: Partial<Mock> = {}): Mock {
       return { messages: all.filter((m) => words(m).includes(query.toLowerCase())), next: null };
     },
     body: ({ id }) => mock.bodies[id] ?? { html: false, text: "Nothing new here.", pictures: [], files: [], replyTo: "", cc: "" },
-    change: ({ id, change }) => {
+    change: ({ ids, change }) => {
       for (const messages of Object.values(mock.mail)) {
-        for (const message of messages) if (message.id === id) Object.assign(message, change);
+        for (const message of messages) if (ids.includes(message.id)) Object.assign(message, change);
       }
     },
     save_file: ({ id, part }) => mock.bodies[id]!.files.find((file) => file.part === part)!.name,
@@ -116,7 +117,8 @@ export function start(changes: Partial<Mock> = {}): Mock {
       mock.calls.push([command, args as Record<string, unknown>]);
       const problem = await mock.failing[command];
       if (problem) throw problem;
-      return commands[command]?.(args);
+      // Nothing is shared with the real Rust side either.
+      return structuredClone(commands[command]?.(args));
     },
     { shouldMockEvents: true },
   );
