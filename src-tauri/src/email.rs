@@ -39,9 +39,19 @@ pub fn read(
         text: texts.collect::<Vec<_>>().join("\n\n"),
         pictures,
         files,
-        reply_to: header(payload, "Reply-To").into(),
-        cc: header(payload, "Cc").into(),
+        reply_to: one_way(header(payload, "Reply-To")),
+        cc: one_way(header(payload, "Cc")),
     })
+}
+
+/// Without the invisible characters that turn the direction of text around or split words, with which
+/// a name can look like another address, and “exe.pdf” can be a program.
+pub fn one_way(text: &str) -> String {
+    let hidden = |c| {
+        matches!(c, '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}'
+            | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+    };
+    text.replace(hidden, "")
 }
 
 /// The address if it is a web page or file, in the form a browser would use. Nothing else in a

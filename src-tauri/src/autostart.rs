@@ -2,6 +2,8 @@
 
 /// What the system starts Mochi with. It then opens no window.
 pub const QUIET: &str = "--background";
+/// Added after an update, which repeats what Mochi was started with. The user is waiting for it.
+pub const SHOWN: &str = "--shown";
 
 #[cfg(windows)]
 pub use windows::{is_on, set};

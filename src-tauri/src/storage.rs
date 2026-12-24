@@ -1,5 +1,5 @@
 //! Accounts, message details and settings in SQLite. Message bodies are never stored. What messages
-//! say and who wrote them is encrypted, and so is the message being written.
+//! say and who wrote them is encrypted, and so are the message being written and who the accounts are of.
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
@@ -75,7 +75,18 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE message ADD COLUMN important INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE message ADD COLUMN spam INTEGER NOT NULL DEFAULT 0;
 ",
+    // Then `seal_accounts` encrypts what it holds, together with the name and picture.
+    "
+    ALTER TABLE account RENAME COLUMN email TO sealed;
+",
+    "
+    ALTER TABLE account DROP COLUMN name;
+    ALTER TABLE account DROP COLUMN picture;
+",
 ];
+
+/// The version after which `seal_accounts` runs.
+const SEALS_ACCOUNTS: usize = 7;
 
 /// The name of the setting that holds the message being written.
 const DRAFT: &str = "draft";
@@ -98,7 +109,7 @@ impl Store {
     }
 
     fn new(mut db: Connection, vault: Vault) -> Result<Store, String> {
-        migrate(&mut db)?;
+        migrate(&mut db, &vault)?;
         let db = Mutex::new(db);
         Ok(Store { db, vault })
     }
@@ -108,43 +119,56 @@ impl Store {
     }
 
     pub fn accounts(&self) -> Result<Vec<Account>> {
-        let db = self.db();
-        let mut query =
-            db.prepare("SELECT id, email, notify, name, picture FROM account ORDER BY id")?;
+        self.accounts_in(&self.db())
+    }
+
+    /// Without those saved with a key that is gone. The user signs in to them again.
+    fn accounts_in(&self, db: &Connection) -> Result<Vec<Account>> {
+        let mut query = db.prepare("SELECT id, sealed, notify FROM account ORDER BY id")?;
         let accounts = query.query_map([], |row| {
-            Ok(Account {
+            let sealed: String = row.get(1)?;
+            let content = BASE64_STANDARD.decode(sealed).ok();
+            let content = content.and_then(|sealed| self.vault.unseal(&sealed));
+            let Some((email, name, picture)) =
+                content.and_then(|content| serde_json::from_slice(&content).ok())
+            else {
+                return Ok(None);
+            };
+            Ok(Some(Account {
                 id: row.get(0)?,
-                email: row.get(1)?,
+                email,
                 notify: row.get(2)?,
-                name: row.get(3)?,
-                picture: row.get(4)?,
-            })
+                name,
+                picture,
+            }))
         })?;
-        accounts.collect()
+        accounts.filter_map(Result::transpose).collect()
     }
 
     /// Returns the id of the account, which may be there already.
     pub fn add_account(&self, email: &str) -> Result<AccountId> {
         let db = self.db();
-        db.execute(
-            "INSERT INTO account (email) VALUES (?1) ON CONFLICT DO NOTHING",
-            [email],
-        )?;
-        let query = "SELECT id FROM account WHERE email = ?1";
-        db.query_row(query, [email], |row| row.get(0))
+        let mut accounts = self.accounts_in(&db)?.into_iter();
+        if let Some(account) = accounts.find(|account| account.email == email) {
+            return Ok(account.id);
+        }
+        let profile = Profile {
+            email: email.into(),
+            ..Default::default()
+        };
+        let query = "INSERT INTO account (sealed) VALUES (?1) RETURNING id";
+        db.query_row(query, [seal(&self.vault, &profile)], |row| row.get(0))
     }
 
     pub fn email(&self, account: AccountId) -> Result<Option<String>> {
-        let query = "SELECT email FROM account WHERE id = ?1";
-        self.db()
-            .query_row(query, [account], |row| row.get(0))
-            .optional()
+        let mut accounts = self.accounts()?.into_iter();
+        Ok(accounts.find(|a| a.id == account).map(|a| a.email))
     }
 
     pub fn set_profile(&self, account: AccountId, profile: &Profile) -> Result<()> {
         self.db().execute(
-            "UPDATE account SET name = ?2, picture = ?3 WHERE id = ?1",
-            params![account, profile.name, profile.picture],
+            "UPDATE account SET sealed = ?2 WHERE id = ?1",
+            params![account, seal(&self.vault, profile)],
         )?;
         Ok(())
     }
@@ -201,6 +225,7 @@ impl Store {
             id: row.get(0)?,
             from,
             domain: None,
+            doubtful: false,
             to,
             subject,
             preview,
@@ -331,8 +356,33 @@ impl Store {
     }
 }
 
-fn migrate(db: &mut Connection) -> Result<(), String> {
-    let version = run_migrations(db).map_err(|e| e.to_string())?;
+/// Who an account is of. Text, as the column is from before it was encrypted.
+fn seal(vault: &Vault, profile: &Profile) -> String {
+    let content = json!([profile.email, profile.name, profile.picture]).to_string();
+    BASE64_STANDARD.encode(vault.seal(content.as_bytes()))
+}
+
+fn seal_accounts(db: &Connection, vault: &Vault) -> Result<()> {
+    let mut query = db.prepare("SELECT id, sealed, name, picture FROM account")?;
+    let accounts = query.query_map([], |row| {
+        let profile = Profile {
+            email: row.get(1)?,
+            name: row.get(2)?,
+            picture: row.get(3)?,
+        };
+        Ok((row.get(0)?, profile))
+    })?;
+    for (id, profile) in accounts.collect::<Result<Vec<(AccountId, _)>>>()? {
+        db.execute(
+            "UPDATE account SET sealed = ?2 WHERE id = ?1",
+            params![id, seal(vault, &profile)],
+        )?;
+    }
+    Ok(())
+}
+
+fn migrate(db: &mut Connection, vault: &Vault) -> Result<(), String> {
+    let version = run_migrations(db, vault).map_err(|e| e.to_string())?;
     if version > MIGRATIONS.len() {
         return Err("it was saved by a newer version of Mochi".into());
     }
@@ -340,14 +390,17 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
 }
 
 /// Returns the version the database had.
-fn run_migrations(db: &mut Connection) -> Result<usize> {
+fn run_migrations(db: &mut Connection, vault: &Vault) -> Result<usize> {
     db.pragma_update(None, "foreign_keys", true)?;
     // Taken before reading the version, so that two running copies do not both migrate.
     let upgrade = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: u32 = upgrade.pragma_query_value(None, "user_version", |row| row.get(0))?;
     let version = version as usize;
-    for migration in MIGRATIONS.iter().skip(version) {
+    for (before, migration) in MIGRATIONS.iter().enumerate().skip(version) {
         upgrade.execute_batch(migration)?;
+        if before + 1 == SEALS_ACCOUNTS {
+            seal_accounts(&upgrade, vault)?;
+        }
     }
     if version < MIGRATIONS.len() {
         upgrade.pragma_update(None, "user_version", MIGRATIONS.len() as u32)?;
@@ -386,6 +439,7 @@ mod tests {
             id: id.into(),
             from: "From".into(),
             domain: None,
+            doubtful: false,
             to: "To".into(),
             subject: format!("Subject {id}"),
             preview: String::new(),
@@ -545,14 +599,25 @@ mod tests {
              PRAGMA user_version = 1",
         )
         .unwrap();
+        // As far as version 6, the last one with names that are not encrypted.
+        for migration in &MIGRATIONS[1..6] {
+            db.execute_batch(migration).unwrap();
+        }
+        db.execute_batch(
+            "UPDATE account SET name = 'A', picture = 'data:a' WHERE id = 1;
+             PRAGMA user_version = 6",
+        )
+        .unwrap();
         let store = Store::new(db, Vault::new([7; 32])).unwrap();
+        assert_eq!(store.email(2).unwrap().as_deref(), Some("b@x"));
         store.set_notify(2, false).unwrap();
         // Signing in again changes nothing.
         store.add_account("b@x").unwrap();
         let accounts = store.accounts().unwrap();
         let notify: Vec<_> = accounts.iter().map(|a| (a.id, a.notify)).collect();
         assert_eq!(notify, [(1, true), (2, false)]);
-        assert_eq!((&*accounts[0].name, &*accounts[0].picture), ("", ""));
+        assert_eq!((&*accounts[0].name, &*accounts[0].picture), ("A", "data:a"));
+        assert_eq!((&*accounts[1].name, &*accounts[1].picture), ("", ""));
         let profile = Profile {
             email: "b@x".into(),
             name: "มะลิ".into(),
@@ -560,7 +625,7 @@ mod tests {
         };
         store.set_profile(2, &profile).unwrap();
         let accounts = store.accounts().unwrap();
-        assert_eq!(accounts[0].name, "");
+        assert_eq!((accounts.len(), &*accounts[0].name), (2, "A"));
         assert_eq!(
             (&*accounts[1].name, &*accounts[1].picture),
             ("มะลิ", "data:x")
@@ -589,8 +654,10 @@ mod tests {
         drop(store);
         let file = std::fs::read(&path).unwrap();
         assert!(!file.windows(6).any(|part| part == b"Secret"));
+        assert!(!file.windows(3).any(|part| part == b"a@x"));
 
-        // Without the key, only what comes again from Gmail and the draft are gone.
+        // Without the key, what comes again from Gmail, the draft and who the accounts are of are
+        // gone, but not the settings.
         let store = open(2).unwrap();
         assert!(store.messages(1, Folder::Inbox).unwrap().is_empty());
         // Nothing of an account that was removed stays in the file.
@@ -599,10 +666,12 @@ mod tests {
         let file = std::fs::read(&path).unwrap();
         assert!(!file.windows(5).any(|part| part == b"gone@"));
         assert_eq!(store.draft().unwrap(), None);
-        assert_eq!(store.accounts().unwrap().len(), 1);
+        assert!(store.accounts().unwrap().is_empty());
+        assert_eq!(store.setting("theme").unwrap().as_deref(), Some("dark"));
         drop(store);
 
         let store = open(1).unwrap();
+        assert_eq!(store.accounts().unwrap()[0].email, "a@x");
         let saved = &store.messages(1, Folder::Inbox).unwrap()[0];
         assert_eq!(
             [&saved.from, &saved.to, &saved.subject, &saved.preview],

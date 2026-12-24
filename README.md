@@ -17,6 +17,7 @@ Mochi shows the mail of all your Gmail accounts in one window, without a browser
 - **Keys.** `Del` deletes, `E` archives, `S` stars, `I` marks as important, `J` reports spam, `U` marks read or unread, `R` replies, `F` forwards, `Ctrl+N` writes and `/` searches. They work with a Thai keyboard too.
 - **Search.** It works like the search in Gmail, with the same words such as `from:` and `has:attachment`.
 - **New mail by itself.** Mochi looks every minute and notifies you for the accounts you choose. It goes on when you close the window: its icon near the clock opens it again, and quits it with a right-click. In Settings you can let it start with the computer.
+- **Updates.** Mochi looks for a newer version once a day. When there is one, a button above Settings installs it. Only installers signed by the developer are accepted.
 - **Files.** Save what you receive, and send up to 25 MB.
 - **Light and dark.** It follows your system unless you choose one in Settings, and a wave of soft light brings the change.
 
@@ -57,8 +58,9 @@ The mail in these pictures is made up.
 - **Your mail stays between you and Google.** Mochi has no server of its own.
 - **Sign-ins are kept by the system**, in Windows Credential Manager. Mochi asks Google for access to Gmail, and to the name and picture of your account.
 - **Messages cannot run anything.** They are cleaned, then shown in a frame without scripts or network access. Links show where they lead before they open.
+- **False senders stand out.** The real address of a sender always shows in full. Mochi warns if the name contains another address, or if Gmail could not confirm the sender. It cannot find every trick, so stay careful.
 - **Fewer trackers.** Pictures from the web stay hidden until you ask for them, or turn them on for all messages in Settings. A sender can then tell that you opened a message. Invisible pictures are never loaded. An optional [Cloudflare Worker](#hide-your-address-from-senders) hides your internet address from them.
-- **What is saved here is encrypted.** Mochi keeps senders, subjects, previews and the message you are writing on your computer, with the key in Windows Credential Manager. Your addresses and the names of your accounts are not encrypted, and a harmful program that runs as you could still get everything. Encrypt your drive too, for example with BitLocker.
+- **What is saved here is encrypted.** Mochi keeps your accounts, senders, subjects, previews and the message you are writing on your computer, with the key in Windows Credential Manager. A harmful program that runs as you could still get everything. Encrypt your drive too, for example with BitLocker.
 
 The whole of it is in the [privacy policy](PRIVACY.md).
 
@@ -84,6 +86,10 @@ npx tauri build --bundles nsis
 
 Run the installer in `src-tauri/target/release/bundle/nsis`. It needs no administrator, and puts Mochi in the Start menu. It is not signed, so Windows may warn about an unknown publisher on another computer. A newer one keeps your accounts and mail; the uninstaller asks whether to delete them.
 
+### Release a version
+
+For the developer: raise `version` in `package.json` and `src-tauri/Cargo.toml`, then run `npm run release -- --draft`. It signs the installer with the key in `~/.tauri/mochi.key` and puts it in a draft release of [Mochi-Website](https://github.com/Mifuyuu/Mochi-Website/releases). Publishing that draft offers the update to everyone. To build a Mochi of your own that does not take these updates, remove `plugins.updater.endpoints` in `tauri.conf.json`.
+
 ### Hide your address from senders
 
 With a free Cloudflare account, `npm run worker` sets up a small Worker of your own that fetches pictures for you. Cloudflare can then see which pictures you load, and senders see the name of your `workers.dev` address.
@@ -101,7 +107,7 @@ With a free Cloudflare account, `npm run worker` sets up a small Worker of your 
 
 ## Not there yet
 
-Signatures, updates by itself, and colors or pictures in the text you write.
+Signatures, and colors or pictures in the text you write.
 
 ---
 

@@ -27,6 +27,8 @@ import { FOLDERS, Sidebar } from "./sidebar";
 import { Failed, Waiting } from "./states";
 import { TitleBar } from "./title-bar";
 
+const BUSY = "Send or discard the message you are writing first.";
+
 type Pages = InfiniteData<api.Page, string | null>;
 /** A folder, or what was searched for. The third part of the key of a list. */
 type Place = api.Folder | "search";
@@ -161,7 +163,7 @@ function Mail(props: {
   // It goes with its account.
   const sender = props.accounts.find(({ id }) => id === draft?.account);
   const write = (draft: Beginning) => {
-    if (sender) toast("Send or discard the message you are writing first.");
+    if (sender) toast(BUSY);
     else {
       const { text, ...others } = draft;
       const html = asHtml(text);
@@ -261,6 +263,17 @@ function Mail(props: {
     // Showing it would mark it read again.
     if (change.unread && messages.some(({ id }) => id === open?.id)) setOpened(null);
   };
+  // One that fails is not worth telling: the next look may work.
+  const newer = useQuery<string | null>({
+    queryKey: ["newer"],
+    queryFn: api.newer,
+    refetchInterval: 24 * 60 * 60 * 1000,
+    refetchIntervalInBackground: true,
+  });
+  const updating = useMutation<unknown, api.Problem>({
+    mutationFn: api.update,
+    onError: (problem) => toast.error(problem.message),
+  });
   const unread = (of: api.Folder) => {
     const pages = client.getQueryData<Pages>(["list", account, of, ""])?.pages;
     const messages = pages ? shown(pages, of) : of === folder ? (kept ?? []) : [];
@@ -306,6 +319,10 @@ function Mail(props: {
         onAdd={() => props.onSignIn(null)}
         onCompose={compose}
         onSettings={() => setSettings(true)}
+        newer={newer.data ?? null}
+        updating={updating.isPending}
+        // Its files would have to be chosen again.
+        onUpdate={() => (sender ? toast(BUSY) : updating.mutate())}
       />
       <div className="mr-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-xl border bg-background text-foreground">
         {settings ? (

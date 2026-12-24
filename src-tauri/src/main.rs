@@ -12,6 +12,7 @@ mod mail;
 mod notify;
 mod service;
 mod storage;
+mod update;
 mod vault;
 mod watch;
 mod web;
@@ -366,6 +367,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_window(app);
         }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Arc::new(app))
         .invoke_handler(tauri::generate_handler![
             accounts,
@@ -394,7 +396,9 @@ fn main() {
             autostart,
             set_autostart,
             theme,
-            set_theme
+            set_theme,
+            update::newer,
+            update::update
         ])
         .on_window_event(|window, event| {
             // Without its icon there would be no way back to it, so then it ends.
@@ -411,7 +415,8 @@ fn main() {
                 && add_tray(app.handle())
                     .inspect_err(|e| eprintln!("no icon near the clock: {e}"))
                     .is_ok();
-            let quiet = stays && std::env::args().any(|arg| arg == autostart::QUIET);
+            let started = |with| std::env::args().any(|arg| arg == with);
+            let quiet = stays && started(autostart::QUIET) && !started(autostart::SHOWN);
             let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Mochi")
                 .inner_size(1100.0, 720.0)

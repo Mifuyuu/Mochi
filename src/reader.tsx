@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Archive, BadgeCheck, Download, Forward, Inbox, Loader2, Mail, OctagonAlert, Reply, ReplyAll, ShieldCheck, Star, Trash2 } from "lucide-react";
+import { Archive, BadgeCheck, Download, Forward, Inbox, Loader2, Mail, OctagonAlert, Reply, ReplyAll, Star, Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -17,13 +17,13 @@ import {
 import { Avatar, AvatarFallback } from "./components/ui/avatar";
 import { Button } from "./components/ui/button";
 import type { Beginning } from "./composer";
-import { fileSize, longDate, names, recipients } from "./format";
+import { claimed, fileSize, longDate, recipients, sender } from "./format";
 import { safeHtml, shownText, splitLinks, webAddress } from "./html";
 import { brandOf } from "./queries";
 import { useShortcuts } from "./shortcuts";
 import { Failed, Waiting } from "./states";
 import { Tip } from "./tip";
-import { IMPORTANT, Tool } from "./tool";
+import { IMPORTANT, ImportantIcon, Tool } from "./tool";
 
 type Props = {
   account: number;
@@ -54,9 +54,10 @@ export function Reader({ account, own, message, sent, onRead, onChange, onWrite,
   const [leaving, setLeaving] = useState<string | null>(null);
   const open = (address: string) =>
     api.openLink(address).catch((e: api.Problem) => toast.error(e.message));
-  // The text of a link can say anything, unless it is the address itself.
-  const follow = (address: string, text: string) =>
-    webAddress(text) === address ? open(address) : setLeaving(address);
+  // Asks first, unless the site it leads to can be read in plain text. In HTML, styles can make a link
+  // look like any other.
+  const follow = (address: string, plain = "") =>
+    plain.toLowerCase().startsWith(new URL(address).origin) ? open(address) : setLeaving(address);
 
   const article = useRef<HTMLElement>(null);
   const to = (everyone: boolean) => recipients({ ...message, ...body.data! }, own, everyone);
@@ -112,8 +113,14 @@ export function Reader({ account, own, message, sent, onRead, onChange, onWrite,
   const owns =
     brand &&
     `The sender of this email has verified that they own ${brand.domain} and the logo in the profile image`;
-  const from = names(message.from);
-  const initials = from.split(/\s+/).slice(0, 2).map((word) => [...word][0]).join("");
+  const { name, address } = sender(message.from);
+  const claim = claimed(message.from);
+  const warning = claim
+    ? `The name of this sender contains “${claim}”, but the message came from ${address}.`
+    : message.doubtful
+      ? `Gmail could not confirm that this message is from ${address}.`
+      : null;
+  const initials = name.split(/\s+/).slice(0, 2).map((word) => [...word][0]).join("");
   return (
     <article ref={article} className="flex min-w-0 flex-1 flex-col">
       <header className="flex flex-col gap-4 px-8 pt-6 pb-5 select-text">
@@ -130,7 +137,7 @@ export function Reader({ account, own, message, sent, onRead, onChange, onWrite,
               onClick={() => onChange({ starred: !message.starred })}
             />
             <Tool
-              icon={ShieldCheck}
+              icon={ImportantIcon}
               name="Mark as important"
               shortcut="I"
               pressed={message.important}
@@ -173,9 +180,8 @@ export function Reader({ account, own, message, sent, onRead, onChange, onWrite,
             )}
           </Avatar>
           <div className="min-w-0 flex-1 text-sm">
-            {/* With the address, as anyone can use any name. */}
             <div className="flex items-center gap-1">
-              <p className="truncate font-medium">{message.from}</p>
+              <p className="truncate font-medium">{name}</p>
               {owns && (
                 <Tip text={owns}>
                   <span role="img" aria-label={owns}>
@@ -184,10 +190,18 @@ export function Reader({ account, own, message, sent, onRead, onChange, onWrite,
                 </Tip>
               )}
             </div>
+            {/* All of it, on a line of its own, as anyone can use any name. */}
+            {address !== name && <p className="text-xs break-all text-muted-foreground">{address}</p>}
             <p className="truncate text-xs text-muted-foreground">To {message.to}</p>
           </div>
           <time className="text-xs text-muted-foreground">{longDate(message.received)}</time>
         </div>
+        {warning && (
+          <p role="note" className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+            <TriangleAlert className="mt-px size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span className="min-w-0 break-words">{warning} Be careful with its links and files.</span>
+          </p>
+        )}
         {files.length > 0 && (
           <ul aria-label="Files" className="flex max-h-28 flex-wrap gap-2 overflow-y-auto">
             {files.map((file) => (
@@ -266,7 +280,8 @@ type ContentProps = {
   id: string;
   spam: boolean;
   body: api.Body;
-  onLink: (address: string, text: string) => void;
+  /** `plain` is what the link shows, if nothing can change its look. */
+  onLink: (address: string, plain?: string) => void;
 };
 
 function Content(props: ContentProps) {
@@ -282,6 +297,8 @@ function Content(props: ContentProps) {
             <a
               key={i}
               href={address}
+              // Text before it cannot turn it around.
+              dir="ltr"
               className="underline underline-offset-3"
               onClick={(event) => {
                 event.preventDefault();
@@ -391,7 +408,7 @@ function HtmlBody({ account, id, spam, body, onLink }: ContentProps) {
       if (!link) return;
       event.preventDefault();
       const address = webAddress(link.getAttribute("href") ?? "");
-      if (address && event.type === "click") follow.current(address, link.textContent ?? "");
+      if (address && event.type === "click") follow.current(address);
     };
     const noMenu = (event: Event) => event.preventDefault();
     document.addEventListener("contextmenu", noMenu);

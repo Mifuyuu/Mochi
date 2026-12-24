@@ -134,6 +134,37 @@ test("HTML is shown apart, without scripts, with its pictures, and its links ask
   expect(calls("open_link")).toEqual([{ address: "https://bakery.example/order" }]);
 });
 
+test("a false sender is told, and a link that hides its site asks first", async () => {
+  const { mock, calls, user } = open();
+  const [trip, news] = mock.mail.inbox;
+  trip!.from = '"PayPal <service@paypal.com>" <x@evil.example>';
+  news!.doubtful = true;
+  const link = "https://www.paypal.com@evil.example/";
+  mock.bodies.trip!.text = `Log in at ${link} now`;
+  await user.click(await message(/ไปเชียงใหม่/));
+  const note = await screen.findByRole("note");
+  expect(note.textContent).toContain("contains “service@paypal.com”, but the message came from x@evil.example.");
+  screen.getByText("x@evil.example");
+  await user.click(await screen.findByRole("link", { name: link }));
+  await screen.findByRole("alertdialog", { name: "Open evil.example?" });
+  expect(calls("open_link")).toEqual([]);
+  await user.click(await button("Cancel"));
+
+  await user.click(await message(/Three new mochi/));
+  await screen.findByText(/could not confirm that this message is from news@bakery.example/);
+});
+
+test("Mochi offers a newer version, but not while a message is written", async () => {
+  const { calls, user } = open({ newer: "9.1.0" });
+  await user.click(await button("New message"));
+  await user.click(await button("Update to 9.1.0"));
+  await screen.findByText("Send or discard the message you are writing first.");
+  expect(calls("update")).toEqual([]);
+  await user.click(await button("Discard"));
+  await user.click(await button("Update to 9.1.0"));
+  await waitFor(() => expect(calls("update")).toHaveLength(1));
+});
+
 test("more messages load at the end, and again after a failure", async () => {
   const { mock, calls, user } = open();
   await message(/Older message 1 /);

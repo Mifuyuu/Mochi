@@ -1,4 +1,4 @@
-import { Archive, Check, CheckCheck, Inbox, Loader2, type LucideIcon, Mail, MailOpen, Minus, OctagonAlert, RefreshCw, ShieldCheck, Star, Trash2, X } from "lucide-react";
+import { Archive, Check, CheckCheck, Inbox, Loader2, type LucideIcon, Mail, MailOpen, Minus, OctagonAlert, RefreshCw, Star, Trash2, X } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, useEffect, useId, useRef, useState } from "react";
 
 import { type Change, type Message, type Problem, TO } from "./api";
@@ -16,7 +16,7 @@ import { cn } from "./lib/utils";
 import { useShortcuts } from "./shortcuts";
 import { Failed, Waiting } from "./states";
 import { Tip } from "./tip";
-import { IMPORTANT, Tool } from "./tool";
+import { IMPORTANT, ImportantIcon, Tool } from "./tool";
 
 export function MessageList(props: {
   title: string;
@@ -263,7 +263,7 @@ function actions(messages: Message[], sent: boolean): Action[] {
     },
     { icon: Star, name: "Star", undo: "Remove star", isOn: starred, shortcut: "S", change: { starred: !starred } },
     {
-      icon: ShieldCheck,
+      icon: ImportantIcon,
       name: "Mark as important",
       undo: "Mark as not important",
       isOn: important,
@@ -338,7 +338,7 @@ function Row(props: {
       <div className="flex items-center gap-1.5">
         <span className={cn("flex-1 truncate text-sm", message.unread && "font-semibold")}>{who}</span>
         {message.important && (
-          <ShieldCheck role="img" aria-label="Important" className={cn("size-3.5 shrink-0", IMPORTANT)} />
+          <ImportantIcon role="img" aria-label="Important" className={cn("size-3.5 shrink-0", IMPORTANT)} />
         )}
         {message.starred && (
           <Star role="img" aria-label="Starred" className="size-3 shrink-0 fill-current text-yellow-500" />

@@ -5,6 +5,8 @@ use std::io::{ErrorKind, Write};
 use std::path::Path;
 use std::process::Command;
 
+use crate::email::one_way;
+
 /// Saves a file next to those already there, and returns the name it got.
 pub fn save(folder: &Path, name: &str, content: &[u8]) -> Result<String, String> {
     let failed = |e| format!("Could not save the file: {e}");
@@ -59,10 +61,8 @@ pub fn show(folder: &Path, name: &str) -> Result<(), String> {
 
 /// A name that stays in its folder, is allowed everywhere, and shows its real extension.
 fn safe(name: &str) -> String {
-    let name: String = name
+    let name: String = one_way(name)
         .chars()
-        // These turn the direction of text around, so that “exe.pdf” can be a program.
-        .filter(|c| !matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
         .filter(|c| !c.is_control())
         .map(|c| if r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
         .collect();

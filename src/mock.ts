@@ -15,6 +15,8 @@ export type Mock = {
   autostart: boolean;
   pictures: boolean;
   theme: Theme;
+  /** The version to update to, if any. */
+  newer: string | null;
   draft: string | null;
   /** Commands that fail, and with what, at once or later. */
   failing: Record<string, Problem | Promise<Problem>>;
@@ -31,7 +33,7 @@ const face = (back: string, front: string) =>
 export function start(changes: Partial<Mock> = {}): Mock {
   const now = Math.floor(Date.now() / 1000);
   const message = (id: string, from: string, subject: string, preview: string, age: number, unread = false, starred = false) =>
-    ({ id, from, domain: null as string | null, to: "me@example.com", subject, preview, received: now - age * HOUR, unread, starred, important: false, inbox: true, spam: false, trashed: false });
+    ({ id, from, domain: null as string | null, doubtful: false, to: "me@example.com", subject, preview, received: now - age * HOUR, unread, starred, important: false, inbox: true, spam: false, trashed: false });
   const older = Array.from({ length: 70 }, (_, i) =>
     message(`old${i}`, `Sender ${i + 1} <s${i}@example.com>`, `Older message ${i + 1}`, "Nothing new here.", 80 + i * 20),
   );
@@ -84,6 +86,7 @@ export function start(changes: Partial<Mock> = {}): Mock {
     autostart: false,
     pictures: false,
     theme: "system",
+    newer: null,
     draft: null,
     failing: {},
     calls: [],
@@ -138,6 +141,7 @@ export function start(changes: Partial<Mock> = {}): Mock {
     set_theme: ({ theme }) => {
       mock.theme = theme;
     },
+    newer: () => mock.newer,
     autostart: () => mock.autostart,
     set_autostart: ({ on }) => {
       mock.autostart = on;

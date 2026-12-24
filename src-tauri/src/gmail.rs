@@ -488,11 +488,14 @@ fn message(answer: &Value) -> Message {
     let labels = answer["labelIds"].as_array();
     let has = |label| labels.is_some_and(|labels| labels.iter().any(|l| l == label));
     let received = answer["internalDate"].as_str().unwrap_or_default();
+    let results = header("Authentication-Results");
+    let from = email::one_way(&header("From"));
     Message {
         id: answer["id"].as_str().unwrap_or_default().into(),
-        domain: brand::domain(&header("Authentication-Results"), &header("From")),
-        from: header("From"),
-        to: header("To"),
+        domain: brand::domain(&results, &from),
+        doubtful: brand::is_doubtful(&results),
+        from,
+        to: email::one_way(&header("To")),
         subject: if subject.trim().is_empty() {
             "(no subject)".into()
         } else {

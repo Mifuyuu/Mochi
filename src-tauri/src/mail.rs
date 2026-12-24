@@ -62,6 +62,8 @@ pub struct Message {
     pub from: String,
     /// The domain of the sender, if it is proven. See [`crate::brand::domain`]. Not saved.
     pub domain: Option<String>,
+    /// Gmail could not confirm the sender. See [`crate::brand::is_doubtful`]. Not saved.
+    pub doubtful: bool,
     pub to: String,
     pub subject: String,
     pub preview: String,

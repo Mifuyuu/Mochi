@@ -1,11 +1,13 @@
-import type { LucideIcon } from "lucide-react";
+import { createLucideIcon, type LucideIcon } from "lucide-react";
 
 import { Button } from "./components/ui/button";
 import { cn } from "./lib/utils";
 import { Tip } from "./tip";
 
 /** What is important looks like this everywhere. */
-export const IMPORTANT = "fill-blue-500 text-blue-500 [&>path:last-child]:stroke-white";
+export const IMPORTANT = "fill-blue-500 text-blue-500";
+/** Chosen by the user, as lucide has none like it. */
+export const ImportantIcon = createLucideIcon("important", [["path", { d: "m11 12-5 5h9l5-5-5-5H6z", key: "11j6n3" }]]);
 
 export function Tool(props: {
   icon: LucideIcon;

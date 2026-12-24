@@ -1,6 +1,6 @@
 {
   "name": "mochi",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
@@ -9,7 +9,8 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "tauri": "tauri",
-    "worker": "node worker/setup.mjs"
+    "worker": "node worker/setup.mjs",
+    "release": "node release.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",

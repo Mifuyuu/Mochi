@@ -247,6 +247,7 @@ mod tests {
                 id: "1".into(),
                 from: String::new(),
                 domain: None,
+                doubtful: false,
                 to: String::new(),
                 subject: String::new(),
                 preview: String::new(),

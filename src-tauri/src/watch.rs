@@ -86,6 +86,7 @@ mod tests {
             id: id.into(),
             from: format!("{id} <{id}@example.com>"),
             domain: None,
+            doubtful: false,
             to: String::new(),
             subject: "Hi".into(),
             preview: String::new(),

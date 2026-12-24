@@ -1,6 +1,6 @@
 # Privacy policy
 
-Mochi is a mail program for Gmail that runs on your computer. This policy applies from 24 December 2026.
+Mochi is a mail program for Gmail that runs on your computer. This policy applies from 25 December 2026.
 
 **In short:** your mail goes between your computer and Google. The developer of Mochi has no server for it and does not receive it.
 
@@ -21,7 +21,7 @@ You sign in on Google's own page, so Mochi never sees your password. With your p
 - Your address, name and profile picture, and your settings.
 - The keys that let Mochi reach your account, in the credential store of your system.
 
-Senders, recipients, subjects, previews and the message you are writing are encrypted. Your address, name, picture and the marks and times of messages are not.
+Your address, name and picture, senders, recipients, subjects, previews and the message you are writing are encrypted. The marks and times of messages are not.
 
 Files that you download go to your Downloads folder. Notifications show the sender and subject of new mail, and Windows may keep them for a while. You can turn them off in Settings.
 
@@ -32,6 +32,7 @@ Files that you download go to your Downloads folder. Notifications show the send
 - **Websites that hold the pictures of a message**, but only if you choose to show pictures from the web. They can then tell that you opened the message, and see your internet address.
 - **Senders with a verified logo.** To show the badge of a sender, Mochi asks Google's public DNS service for the logo record of its domain, and gets the certificate from where that record says, often the sender's own website. It does this when mail is listed, not when you open it, and says nothing about you or the message. That website can see your internet address.
 - **Cloudflare**, only if you set up the optional Worker in your own Cloudflare account. It then fetches those pictures and certificates for you.
+- **GitHub**, when Mochi looks for a newer version, at each start and once a day, and when you install one. GitHub sees your internet address and that a copy of Mochi asked, but nothing about you, your accounts or your mail. The developer sees only how often each file was downloaded. See [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
 - **Microsoft**: Mochi draws its window with Microsoft Edge WebView2, a part of Windows, which may send Microsoft diagnostic data. See [Microsoft's privacy statement](https://privacy.microsoft.com/privacystatement).
 - **Websites that you open** from a link in a message, in your browser.
 

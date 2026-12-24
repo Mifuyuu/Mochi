@@ -60,6 +60,17 @@ pub fn domain(results: &str, from: &str) -> Option<String> {
     psl::domain_str(domain).map(String::from)
 }
 
+/// Whether Gmail could not confirm that a message is from the address it shows. `results` is as in
+/// [`domain`].
+///
+/// shortcut: without DMARC, a sender can hide this by writing “spf=pass” in its own address.
+pub fn is_doubtful(results: &str) -> bool {
+    let results = results.to_lowercase();
+    let passed = ["spf=pass", "dkim=pass", "dmarc=pass"];
+    results.starts_with("mx.google.com;")
+        && (results.contains("dmarc=fail") || !passed.iter().any(|one| results.contains(one)))
+}
+
 /// None if the owner of `domain` has no verified logo.
 ///
 /// Only the domain itself is asked, as one below it could be made for a single reader.
@@ -201,6 +212,26 @@ mod tests {
         // Everyone can get an address below these.
         let results = google(pass).replace("news.shop.co.uk", "github.io");
         assert_eq!(domain(&results, "a@github.io"), None);
+    }
+
+    #[test]
+    fn a_sender_is_doubtful_if_gmail_could_not_confirm_it() {
+        for (results, doubtful) in [
+            (
+                "mx.google.com; dkim=pass header.i=@a.example; spf=fail",
+                false,
+            ),
+            (
+                "mx.google.com; spf=pass smtp.mailfrom=b.example; dmarc=fail (p=NONE)",
+                true,
+            ),
+            ("mx.google.com; spf=softfail smtp.mailfrom=b.example", true),
+            // Not by Gmail, or sent by the user.
+            ("mx.other.example; dmarc=fail", false),
+            ("", false),
+        ] {
+            assert_eq!(is_doubtful(results), doubtful, "{results}");
+        }
     }
 
     #[test]

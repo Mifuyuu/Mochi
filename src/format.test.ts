@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { fileSize, names, recipients, shortDate } from "./format";
+import { claimed, fileSize, names, recipients, sender, shortDate } from "./format";
 
 test("names are taken from addresses", () => {
   expect(names("Mali <mali@example.com>")).toBe("Mali");
@@ -8,6 +8,23 @@ test("names are taken from addresses", () => {
     "Suwan, Mali, b@example.com, c@example.com",
   );
   expect(names("")).toBe("");
+});
+
+test("a name cannot pass for the address of a sender", () => {
+  const evil = "x@evil.example";
+  for (const name of ['"PayPal <service@paypal.com>"', "PayPal <service@paypal.com>", '"service@paypal.com, \\"Help\\""', "service＠paypal.com"]) {
+    expect(sender(`${name} <${evil}>`).address).toBe(evil);
+    expect(claimed(`${name} <${evil}>`)).toBe("service@paypal.com");
+  }
+  // What is not clear is shown whole.
+  for (const odd of [`${evil} (<service@paypal.com>)`, '"<service@paypal.com>"@evil.example']) {
+    expect(sender(odd).address).toBe(odd);
+  }
+  expect(sender("Mali <mali@example.com>")).toEqual({ name: "Mali", address: "mali@example.com" });
+  expect(sender(evil)).toEqual({ name: evil, address: evil });
+  for (const fine of ["Mali <mali@example.com>", evil, `<${evil}>`, "hi@shop.example <no-reply@Mail.shop.example>"]) {
+    expect(claimed(fine)).toBeNull();
+  }
 });
 
 test("dates are as short as they can be", () => {

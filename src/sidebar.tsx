@@ -1,4 +1,4 @@
-import { Archive, Inbox, type LucideIcon, OctagonAlert, PenLine, Plus, Send, Settings, ShieldCheck, Star, Trash2 } from "lucide-react";
+import { Archive, Download, Inbox, type LucideIcon, OctagonAlert, PenLine, Plus, Send, Settings, Star, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { AccountPicture } from "./account-picture";
@@ -6,11 +6,12 @@ import type { Account, Folder } from "./api";
 import { Button } from "./components/ui/button";
 import { cn } from "./lib/utils";
 import { Tip } from "./tip";
+import { ImportantIcon } from "./tool";
 
 export const FOLDERS: Record<Folder, { name: string; icon: LucideIcon; note?: string }> = {
   inbox: { name: "Inbox", icon: Inbox },
   starred: { name: "Starred", icon: Star },
-  important: { name: "Important", icon: ShieldCheck },
+  important: { name: "Important", icon: ImportantIcon },
   sent: { name: "Sent", icon: Send },
   archive: { name: "Archive", icon: Archive },
   spam: { name: "Spam", icon: OctagonAlert, note: "Gmail deletes spam after 30 days." },
@@ -61,6 +62,10 @@ export function Sidebar(props: {
   onAdd: () => void;
   onCompose: () => void;
   onSettings: () => void;
+  /** A version to update to, if there is one. */
+  newer: string | null;
+  updating: boolean;
+  onUpdate: () => void;
 }) {
   return (
     <nav className="flex w-56 shrink-0 flex-col px-2 pb-2">
@@ -104,6 +109,13 @@ export function Sidebar(props: {
           );
         })}
       </div>
+      {props.newer && (
+        <Tip text="Mochi closes and opens again" side="right">
+          <button type="button" className={cn(ITEM, "font-medium")} disabled={props.updating} onClick={props.onUpdate}>
+            <Download /> {props.updating ? "Updating…" : `Update to ${props.newer}`}
+          </button>
+        </Tip>
+      )}
       <Item icon={<Settings />} current={props.settings} onClick={props.onSettings}>
         Settings
       </Item>

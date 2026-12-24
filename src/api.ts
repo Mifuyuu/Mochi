@@ -17,6 +17,8 @@ export type Message = {
   from: string;
   /** The domain of the sender, if it is proven. */
   domain: string | null;
+  /** Gmail could not confirm the sender. */
+  doubtful: boolean;
   to: string;
   subject: string;
   preview: string;
@@ -112,5 +114,9 @@ export const setAutostart = (on: boolean) => invoke("set_autostart", { on });
 export const setAccountNotify = (account: number, notify: boolean) =>
   invoke("set_account_notify", { account, notify });
 export type Theme = "system" | "dark" | "light";
+/** A version after this one that can be installed, if there is one. */
+export const newer = () => invoke<string | null>("newer");
+/** Installs it, which closes Mochi and opens it again. */
+export const update = () => invoke("update");
 export const theme = () => invoke<Theme>("theme");
 export const setTheme = (theme: Theme) => invoke("set_theme", { theme });

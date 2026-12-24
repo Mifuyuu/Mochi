@@ -11,6 +11,26 @@ export function names(addresses: string): string {
     .join(", ");
 }
 
+/**
+ * The name of a sender, which can say anything, and the address the message is from. If that cannot be
+ * told apart, the address is all there is, so that nothing stays hidden.
+ */
+export function sender(from: string): { name: string; address: string } {
+  const outside = from.replace(/"(\\.|[^"\\])*"/g, "");
+  const address = /<([^<>\s@]+@[^<>\s@]+)>\s*$/.exec(outside)?.[1] ?? from.trim();
+  return { name: names(from), address };
+}
+
+/** An address in the name of a sender that is from another domain than the message. */
+export function claimed(from: string): string | null {
+  const { name, address } = sender(from);
+  const domain = (one: string) => one.slice(one.lastIndexOf("@") + 1).toLowerCase();
+  const own = domain(address);
+  const within = (one: string, other: string) => one === other || one.endsWith(`.${other}`);
+  const found = name.normalize("NFKC").match(/[^\s<>()[\]"',;:@]+@[^\s<>()[\]"',;:@]+\.[^\s<>()[\]"',;:@]+/g);
+  return found?.find((one) => !within(own, domain(one)) && !within(domain(one), own)) ?? null;
+}
+
 /** Who gets a reply to a message in the account `own`: its sender, or `everyone` in it. */
 export function recipients(
   mail: { from: string; to: string; replyTo: string; cc: string },
