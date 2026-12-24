@@ -165,6 +165,27 @@ test("Mochi offers a newer version, but not while a message is written", async (
   await waitFor(() => expect(calls("update")).toHaveLength(1));
 });
 
+test("Settings tell the version, look for a newer one, and turn that off", async () => {
+  const { mock, calls, user } = open({ updates: false });
+  await user.click(await button("Settings"));
+  await screen.findByText(/^Mochi \d+\.\d+\.\d+$/);
+  await screen.findByText("Not checked for a new version yet.");
+  expect(calls("newer")).toEqual([]);
+  const check = await button("Check for updates");
+  await user.click(check);
+  await screen.findByText(/^This is the newest version/);
+  mock.failing.newer = { signedOut: false, message: "No connection" };
+  await user.click(check);
+  await screen.findByText("No connection");
+  delete mock.failing.newer;
+  mock.newer = "9.1.0";
+  await user.click(check);
+  await waitFor(() => expect(screen.getAllByRole("button", { name: "Update to 9.1.0" })).toHaveLength(2));
+
+  await user.click(await screen.findByRole("switch", { name: "Update automatically" }));
+  await waitFor(() => expect(calls("set_updates")).toEqual([{ on: true }]));
+});
+
 test("more messages load at the end, and again after a failure", async () => {
   const { mock, calls, user } = open();
   await message(/Older message 1 /);

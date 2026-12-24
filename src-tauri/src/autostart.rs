@@ -2,7 +2,8 @@
 
 /// What the system starts Mochi with. It then opens no window.
 pub const QUIET: &str = "--background";
-/// Added after an update, which repeats what Mochi was started with. The user is waiting for it.
+/// With a window after all. An update repeats what Mochi was started with and adds one of the two, so the
+/// last one counts.
 pub const SHOWN: &str = "--shown";
 
 #[cfg(windows)]

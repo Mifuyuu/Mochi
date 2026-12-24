@@ -39,6 +39,7 @@ use tauri::{
     AppHandle, Emitter, Manager, State, Theme, Url, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent, include_image,
 };
+use update::UPDATES;
 use vault::Vault;
 use watch::Watch;
 use web::Web;
@@ -292,6 +293,21 @@ async fn set_pictures(app: Shared<'_>, on: bool) -> Result<(), Error> {
     blocking(app, move |_, service| service.save_setting(PICTURES, value)).await
 }
 
+/// Whether Mochi looks for newer versions and installs them by itself.
+#[tauri::command]
+async fn updates(app: Shared<'_>) -> Result<bool, Error> {
+    blocking(app, |_, service| {
+        Ok(service.setting(UPDATES)?.as_deref() != Some("off"))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn set_updates(app: Shared<'_>, on: bool) -> Result<(), Error> {
+    let value = if on { "on" } else { "off" };
+    blocking(app, move |_, service| service.save_setting(UPDATES, value)).await
+}
+
 #[tauri::command]
 async fn set_account_notify(
     app: Shared<'_>,
@@ -392,6 +408,8 @@ fn main() {
             set_notifications,
             pictures,
             set_pictures,
+            updates,
+            set_updates,
             set_account_notify,
             autostart,
             set_autostart,
@@ -415,8 +433,9 @@ fn main() {
                 && add_tray(app.handle())
                     .inspect_err(|e| eprintln!("no icon near the clock: {e}"))
                     .is_ok();
-            let started = |with| std::env::args().any(|arg| arg == with);
-            let quiet = stays && started(autostart::QUIET) && !started(autostart::SHOWN);
+            let how =
+                std::env::args().rfind(|arg| arg == autostart::QUIET || arg == autostart::SHOWN);
+            let quiet = stays && how.is_some_and(|how| how == autostart::QUIET);
             let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Mochi")
                 .inner_size(1100.0, 720.0)
@@ -438,8 +457,9 @@ fn main() {
             if quiet {
                 hide_window(app.handle());
             }
-            let app = app.handle().clone();
-            std::thread::spawn(move || watch(&app));
+            let (mail, updates) = (app.handle().clone(), app.handle().clone());
+            std::thread::spawn(move || watch(&mail));
+            std::thread::spawn(move || update::keep_current(&updates));
             Ok(())
         })
         .run(context)

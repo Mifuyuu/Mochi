@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type UseQueryResult, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type LucideIcon, Monitor, Moon, Sun } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
+import { version as current } from "../package.json";
 import { AccountPicture } from "./account-picture";
 import * as api from "./api";
 import {
@@ -19,6 +20,7 @@ import {
 import { Button } from "./components/ui/button";
 import { Switch } from "./components/ui/switch";
 import { hide, isHidden } from "./mochi";
+import { newer, updates } from "./queries";
 import { sweep } from "./sweep";
 
 const THEMES: [api.Theme, string, LucideIcon][] = [
@@ -33,6 +35,9 @@ export function Settings(props: {
   signingOut: number | null;
   onSignOut: (account: number) => void;
   onSignIn: (email: string) => void;
+  /** Whether a newer version is being installed. */
+  updating: boolean;
+  onUpdate: () => void;
 }) {
   const client = useQueryClient();
   const notifications = useQuery<boolean, api.Problem>({
@@ -44,6 +49,9 @@ export function Settings(props: {
     queryFn: api.autostart,
   });
   const theme = useQuery<api.Theme, api.Problem>({ queryKey: ["theme"], queryFn: api.theme });
+  const automatic = useQuery(updates);
+  // The app looks once a day. Here it is only shown, and asked for by hand.
+  const version = useQuery({ ...newer, enabled: false });
   const pictures = useQuery<boolean, api.Problem>({ queryKey: ["pictures"], queryFn: api.pictures });
   const change = useMutation<unknown, api.Problem, () => Promise<unknown>>({
     mutationFn: (save) => save(),
@@ -51,7 +59,7 @@ export function Settings(props: {
     // Shows what was saved in the end.
     onSettled: () =>
       Promise.all(
-        [["notifications"], ["autostart"], ["pictures"], ["theme"], ["accounts"]].map((queryKey) => client.invalidateQueries({ queryKey })),
+        [["notifications"], ["autostart"], ["pictures"], ["updates"], ["theme"], ["accounts"]].map((queryKey) => client.invalidateQueries({ queryKey })),
       ),
   });
   const on = notifications.data ?? true;
@@ -173,6 +181,33 @@ export function Settings(props: {
             />
           </Row>
         </Section>
+        <Section title="Updates">
+          <Row title={`Mochi ${current}`} note={<span role="status">{told(version, props.updating)}</span>}>
+            {version.data ? (
+              <Button size="sm" disabled={props.updating} onClick={props.onUpdate}>
+                Update to {version.data}
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" disabled={version.isFetching} onClick={() => void version.refetch()}>
+                Check for updates
+              </Button>
+            )}
+          </Row>
+          <Row
+            title="Update automatically"
+            note="Mochi looks for a new version once a day, and installs it while its window is closed and you are not writing a message."
+          >
+            <Switch
+              aria-label="Update automatically"
+              checked={automatic.data ?? false}
+              disabled={automatic.data === undefined || change.isPending}
+              onCheckedChange={(on) => {
+                client.setQueryData(updates.queryKey, on);
+                change.mutate(() => api.setUpdates(on));
+              }}
+            />
+          </Row>
+        </Section>
         <Section title="Mascot">
           <Row title="Show Mochi" note="It keeps you company while no message is open.">
             <Switch
@@ -188,6 +223,16 @@ export function Settings(props: {
       </div>
     </div>
   );
+}
+
+function told(version: UseQueryResult<string | null, api.Problem>, updating: boolean): string {
+  if (updating) return "Downloading. Mochi then closes and opens again.";
+  if (version.isFetching) return "Looking for a new version…";
+  if (version.error) return version.error.message;
+  if (version.data) return `Version ${version.data} is there. Mochi closes and opens again to install it.`;
+  if (version.data === undefined) return "Not checked for a new version yet.";
+  const time = new Date(version.dataUpdatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return `This is the newest version. Checked at ${time}.`;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {

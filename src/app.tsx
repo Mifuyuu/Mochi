@@ -17,7 +17,7 @@ import { TooltipProvider } from "./components/ui/tooltip";
 import { type Beginning, Composer, forget, kept as keptDraft, loadDraft, type Writing } from "./composer";
 import { MessageList } from "./message-list";
 import { Mochi } from "./mochi";
-import { brandOf } from "./queries";
+import { brandOf, newer, updates } from "./queries";
 import { Reader } from "./reader";
 import { asHtml } from "./rich-text";
 import { Search } from "./search";
@@ -263,10 +263,11 @@ function Mail(props: {
     // Showing it would mark it read again.
     if (change.unread && messages.some(({ id }) => id === open?.id)) setOpened(null);
   };
-  // One that fails is not worth telling: the next look may work.
-  const newer = useQuery<string | null>({
-    queryKey: ["newer"],
-    queryFn: api.newer,
+  // One that fails is told only in the settings: the next look may work.
+  const automatic = useQuery(updates);
+  const version = useQuery({
+    ...newer,
+    enabled: automatic.data === true,
     refetchInterval: 24 * 60 * 60 * 1000,
     refetchIntervalInBackground: true,
   });
@@ -274,6 +275,8 @@ function Mail(props: {
     mutationFn: api.update,
     onError: (problem) => toast.error(problem.message),
   });
+  // The files of a message being written would have to be chosen again.
+  const update = () => (sender ? toast(BUSY) : updating.mutate());
   const unread = (of: api.Folder) => {
     const pages = client.getQueryData<Pages>(["list", account, of, ""])?.pages;
     const messages = pages ? shown(pages, of) : of === folder ? (kept ?? []) : [];
@@ -319,10 +322,9 @@ function Mail(props: {
         onAdd={() => props.onSignIn(null)}
         onCompose={compose}
         onSettings={() => setSettings(true)}
-        newer={newer.data ?? null}
+        newer={version.data ?? null}
         updating={updating.isPending}
-        // Its files would have to be chosen again.
-        onUpdate={() => (sender ? toast(BUSY) : updating.mutate())}
+        onUpdate={update}
       />
       <div className="mr-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-xl border bg-background text-foreground">
         {settings ? (
@@ -331,6 +333,8 @@ function Mail(props: {
             signingOut={props.removing}
             onSignOut={props.onRemove}
             onSignIn={props.onSignIn}
+            updating={updating.isPending}
+            onUpdate={update}
           />
         ) : (
           <>

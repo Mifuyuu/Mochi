@@ -7,7 +7,7 @@ import { Tip } from "./tip";
 /** What is important looks like this everywhere. */
 export const IMPORTANT = "fill-blue-500 text-blue-500";
 /** Chosen by the user, as lucide has none like it. */
-export const ImportantIcon = createLucideIcon("important", [["path", { d: "m11 12-5 5h9l5-5-5-5H6z", key: "11j6n3" }]]);
+export const ImportantIcon = createLucideIcon("important", [["path", { d: "M9 12.5 3.5 20h12l5.5-7.5L15.5 5h-12z", key: "af0pu6" }]]);
 
 export function Tool(props: {
   icon: LucideIcon;

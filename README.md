@@ -17,7 +17,7 @@ Mochi shows the mail of all your Gmail accounts in one window, without a browser
 - **Keys.** `Del` deletes, `E` archives, `S` stars, `I` marks as important, `J` reports spam, `U` marks read or unread, `R` replies, `F` forwards, `Ctrl+N` writes and `/` searches. They work with a Thai keyboard too.
 - **Search.** It works like the search in Gmail, with the same words such as `from:` and `has:attachment`.
 - **New mail by itself.** Mochi looks every minute and notifies you for the accounts you choose. It goes on when you close the window: its icon near the clock opens it again, and quits it with a right-click. In Settings you can let it start with the computer.
-- **Updates.** Mochi looks for a newer version once a day. When there is one, a button above Settings installs it. Only installers signed by the developer are accepted.
+- **Updates.** Mochi looks for a newer version once a day, and installs it while its window is closed or when you press the button. You can turn that off in Settings, and check by hand there. Only installers signed by the developer are accepted.
 - **Files.** Save what you receive, and send up to 25 MB.
 - **Light and dark.** It follows your system unless you choose one in Settings, and a wave of soft light brings the change.
 

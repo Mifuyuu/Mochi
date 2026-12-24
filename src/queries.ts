@@ -20,3 +20,8 @@ export const queries: QueryClientConfig = {
 /** The verified logo of a domain, if it has one. */
 export const brandOf = (domain: string) =>
   queryOptions({ queryKey: ["brand", domain], queryFn: () => api.brand(domain) });
+
+export const updates = queryOptions<boolean, api.Problem>({ queryKey: ["updates"], queryFn: api.updates });
+
+/** The version to update to, if there is one. */
+export const newer = queryOptions<string | null, api.Problem>({ queryKey: ["newer"], queryFn: api.newer });

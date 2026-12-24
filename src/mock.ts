@@ -15,6 +15,7 @@ export type Mock = {
   autostart: boolean;
   pictures: boolean;
   theme: Theme;
+  updates: boolean;
   /** The version to update to, if any. */
   newer: string | null;
   draft: string | null;
@@ -86,6 +87,7 @@ export function start(changes: Partial<Mock> = {}): Mock {
     autostart: false,
     pictures: false,
     theme: "system",
+    updates: true,
     newer: null,
     draft: null,
     failing: {},
@@ -140,6 +142,10 @@ export function start(changes: Partial<Mock> = {}): Mock {
     theme: () => mock.theme,
     set_theme: ({ theme }) => {
       mock.theme = theme;
+    },
+    updates: () => mock.updates,
+    set_updates: ({ on }) => {
+      mock.updates = on;
     },
     newer: () => mock.newer,
     autostart: () => mock.autostart,

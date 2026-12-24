@@ -6,7 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 const REPO = "Mifuyuu/Mochi-Website";
 // Never in the repository. Without it, copies that are installed can never be updated again.
@@ -17,7 +17,12 @@ const file = `Mochi_${version}_x64-setup.exe`;
 const run = (program, ...args) => execFileSync(program, args, { stdio: ["ignore", "inherit", "inherit"] });
 const tauri = (...args) => run(process.execPath, "node_modules/@tauri-apps/cli/tauri.js", ...args);
 
+run(process.execPath, "licenses.mjs");
+// Rust writes where the source was into the program, and with it the name of the developer's account.
+process.env.CARGO_ENCODED_RUSTFLAGS = [`--remap-path-prefix=${homedir()}=~`, `--remap-path-prefix=${process.cwd()}=mochi`].join("\x1f");
 tauri("build", "--bundles", "nsis");
+const program = readFileSync("src-tauri/target/release/mochi.exe").toString("latin1").replaceAll("\0", "");
+if (program.toLowerCase().includes(basename(homedir()).toLowerCase())) throw new Error("The name of your account is in the program");
 mkdirSync("release", { recursive: true });
 const installer = join("release", file);
 copyFileSync(join("src-tauri/target/release/bundle/nsis", file), installer);

@@ -114,6 +114,9 @@ export const setAutostart = (on: boolean) => invoke("set_autostart", { on });
 export const setAccountNotify = (account: number, notify: boolean) =>
   invoke("set_account_notify", { account, notify });
 export type Theme = "system" | "dark" | "light";
+/** Whether Mochi looks for newer versions and installs them by itself. */
+export const updates = () => invoke<boolean>("updates");
+export const setUpdates = (on: boolean) => invoke("set_updates", { on });
 /** A version after this one that can be installed, if there is one. */
 export const newer = () => invoke<string | null>("newer");
 /** Installs it, which closes Mochi and opens it again. */
