@@ -4,7 +4,10 @@ use base64::prelude::{BASE64_STANDARD, Engine};
 use serde_json::Value;
 
 use crate::email::header;
-use crate::mail::{Draft, Error};
+use crate::mail::{Attached, Draft, Error};
+
+/// What Gmail allows. Mail is a third larger, as files travel in base64.
+const MAX_FILES: usize = 25 * 1024 * 1024;
 
 /// Gmail adds the date and the id. `original` is the message this one answers, if any.
 pub fn write(from: &str, draft: &Draft, original: Option<&Value>) -> Result<String, Error> {
@@ -33,14 +36,83 @@ pub fn write(from: &str, draft: &Draft, original: Option<&Value>) -> Result<Stri
             mail += &format!("In-Reply-To: {id}\r\nReferences: {all}\r\n");
         }
     }
-    mail += "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\
-             Content-Transfer-Encoding: base64\r\n\r\n";
+    mail += "MIME-Version: 1.0\r\n";
     let text = draft.text.replace("\r\n", "\n").replace('\n', "\r\n");
-    for line in BASE64_STANDARD.encode(text).as_bytes().chunks(76) {
-        mail.extend(line.iter().map(|byte| char::from(*byte)));
-        mail += "\r\n";
+    let text = BASE64_STANDARD.encode(text);
+    if draft.files.is_empty() {
+        content(&mut mail, "text/plain; charset=utf-8", &text);
+        return Ok(mail);
     }
+    // No line of base64 or of a header looks like this.
+    mail += "Content-Type: multipart/mixed; boundary=\"=_mochi\"\r\n\r\n--=_mochi\r\n";
+    content(&mut mail, "text/plain; charset=utf-8", &text);
+    let mut size = 0;
+    for file in &draft.files {
+        let damaged = |_| Error::Failed(format!("“{}” could not be read.", file.name));
+        size += BASE64_STANDARD.decode(&file.data).map_err(damaged)?.len();
+        mail += &format!(
+            "--=_mochi\r\nContent-Disposition: attachment;\r\n {}\r\n",
+            file_name(&file.name)
+        );
+        content(&mut mail, kind(file), &file.data);
+    }
+    if size > MAX_FILES {
+        return Err(Error::Failed("Gmail sends at most 25 MB of files.".into()));
+    }
+    mail += "--=_mochi--\r\n";
     Ok(mail)
+}
+
+fn content(mail: &mut String, kind: &str, base64: &str) {
+    *mail += &format!("Content-Type: {kind}\r\nContent-Transfer-Encoding: base64\r\n\r\n");
+    mail.reserve(base64.len() / 76 * 78);
+    let mut rest = base64;
+    while !rest.is_empty() {
+        let (line, after) = rest.split_at(rest.len().min(76));
+        *mail += line;
+        *mail += "\r\n";
+        rest = after;
+    }
+}
+
+fn kind(file: &Attached) -> &str {
+    let part = |text: &str| {
+        let allowed = |c: char| c.is_ascii_alphanumeric() || "+-.".contains(c);
+        !text.is_empty() && text.len() < 100 && text.chars().all(allowed)
+    };
+    match file.kind.split_once('/') {
+        // Mail inside mail must not be in base64.
+        Some(("message" | "multipart", _)) => "application/octet-stream",
+        Some((kind, form)) if part(kind) && part(form) => &file.kind,
+        _ => "application/octet-stream",
+    }
+}
+
+/// The name of a file for its header, in short pieces if it is long or in another script
+/// (RFC 2231).
+fn file_name(name: &str) -> String {
+    let simple = |c: char| c == ' ' || c.is_ascii_graphic() && !r#""\"#.contains(c);
+    if name.len() <= 60 && name.chars().all(simple) {
+        return format!("filename=\"{name}\"");
+    }
+    let mut pieces = vec![String::from("utf-8''")];
+    for byte in name.bytes() {
+        if pieces.last().unwrap().len() > 55 {
+            pieces.push(String::new());
+        }
+        let piece = pieces.last_mut().unwrap();
+        if byte.is_ascii_alphanumeric() || b"-._".contains(&byte) {
+            piece.push(byte.into());
+        } else {
+            *piece += &format!("%{byte:02X}");
+        }
+    }
+    if let [name] = &pieces[..] {
+        return format!("filename*={name}");
+    }
+    let pieces = pieces.iter().enumerate();
+    let pieces = pieces.map(|(n, piece)| format!("filename*{n}*={piece}"));
+    pieces.collect::<Vec<_>>().join(";\r\n ")
 }
 
 /// Each address in a list such as `Mali <mali@example.com>, b@example.com`, ready for a header.
@@ -198,6 +270,44 @@ mod tests {
         );
         let quoted = addresses(r#""S, \"M\"" <m@x.org>"#).unwrap();
         assert_eq!(quoted, [r#""S, \"M\"" <m@x.org>"#]);
+    }
+
+    #[test]
+    fn files_come_after_the_text() {
+        let file = |name: &str, kind: &str, data: &str| Attached {
+            name: name.into(),
+            kind: kind.into(),
+            data: data.into(),
+        };
+        let mut draft = draft("a@x.org", "", "Hi");
+        draft.files = vec![
+            file("a b.pdf", "application/pdf", "eA=="),
+            file("ก\"\r\n.x", "a/b\r\nc", ""),
+        ];
+        let mail = write("me@x.org", &draft, None).unwrap();
+        let expected = "--=_mochi\r\nContent-Disposition: attachment;\r\n filename=\"a b.pdf\"\r\n\
+                        Content-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\n\r\n\
+                        eA==\r\n--=_mochi\r\nContent-Disposition: attachment;\r\n \
+                        filename*=utf-8''%E0%B8%81%22%0D%0A.x\r\n\
+                        Content-Type: application/octet-stream\r\n";
+        assert!(mail.contains(expected), "{mail}");
+        assert!(mail.ends_with("\r\n\r\n--=_mochi--\r\n"));
+        let long = file_name(&"รายงาน".repeat(30));
+        assert!(long.starts_with("filename*0*=utf-8''%E0") && long.contains(";\r\n filename*1*=%"));
+        assert!(long.split("\r\n").all(|line| line.len() <= 78));
+
+        draft.files = vec![file("x", "", "*")];
+        assert!(write("me@x.org", &draft, None).is_err());
+        let half = BASE64_STANDARD.encode(vec![0; MAX_FILES / 2 + 1]);
+        draft.files = vec![file("x", "", &half)];
+        assert!(write("me@x.org", &draft, None).is_ok());
+        draft.files.push(file("y", "", &half));
+        assert!(
+            write("me@x.org", &draft, None)
+                .unwrap_err()
+                .to_string()
+                .contains("25 MB")
+        );
     }
 
     #[test]

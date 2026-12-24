@@ -78,27 +78,18 @@ export function Mochi({ asleep = false, children }: { asleep?: boolean; children
           className="rounded-3xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           <svg viewBox="-4 -6 80 64" className="h-32 overflow-visible" aria-hidden>
-            <defs>
-              <radialGradient id="mochi-ground">
-                <stop stopColor="#7a4a1e" stopOpacity="0.38" />
-                <stop offset="1" stopColor="#7a4a1e" stopOpacity="0" />
-              </radialGradient>
-              {/* Darker towards the edge, as soft round things are. */}
-              <radialGradient id="mochi-dough" cx="0.42" cy="0.3" r="0.8">
-                <stop stopColor="#fffaec" />
-                <stop offset="0.45" stopColor="#fff0cd" />
-                <stop offset="0.8" stopColor="#fbdca3" />
-                <stop offset="1" stopColor="#eebf7c" />
-              </radialGradient>
-              <radialGradient id="mochi-light">
-                <stop stopColor="#fff" stopOpacity="0.95" />
-                <stop offset="1" stopColor="#fff" stopOpacity="0" />
-              </radialGradient>
-            </defs>
-            <ellipse cx="32" cy="54.5" rx="31" ry="4.5" fill="url(#mochi-ground)" />
+            <clipPath id="mochi-body">
+              <path d={BODY} />
+            </clipPath>
+            <ellipse cx="32" cy="54.5" rx="29" ry="3.2" fill="#b98a55" opacity="0.25" />
             <g ref={body} style={{ transformOrigin: "32px 54px" }}>
-              <path d={BODY} fill="url(#mochi-dough)" />
-              <ellipse cx="22" cy="20" rx="12" ry="6.5" transform="rotate(-28 22 20)" fill="url(#mochi-light)" />
+              {/* Flat colors only: the body in its shade, and the same shape in the light. */}
+              <g clipPath="url(#mochi-body)">
+                <path d={BODY} fill="#fbdca4" />
+                <path d={BODY} fill="#fff0cf" transform="translate(-2.5 -4.5)" />
+              </g>
+              <path d={BODY} fill="none" stroke="#dba663" strokeWidth="1.6" />
+              <path d="M13 24.5q3.2-6 9.5-8.3" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
               <g
                 ref={eyes}
                 className="mochi-eyes"

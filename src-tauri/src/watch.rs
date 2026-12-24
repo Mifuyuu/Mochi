@@ -124,6 +124,10 @@ mod tests {
             unreachable!()
         }
 
+        fn file(&self, _: &str, _: &MessageId, _: &str) -> Result<(String, Vec<u8>), Error> {
+            unreachable!()
+        }
+
         fn change(&self, _: &str, _: &MessageId, _: Change) -> Result<(), Error> {
             unreachable!()
         }

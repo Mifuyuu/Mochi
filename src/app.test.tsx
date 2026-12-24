@@ -288,7 +288,7 @@ test("a message is written and sent", async () => {
   await screen.findByText("Sent", { selector: "[data-title]" });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(localStorage.length).toBe(0);
-  const draft = { to: "mali@example.com", cc: "", bcc: "b@example.com", subject: "สวัสดี", text: "Hi\nMe", answers: null };
+  const draft = { to: "mali@example.com", cc: "", bcc: "b@example.com", subject: "สวัสดี", text: "Hi\nMe", answers: null, files: [] };
   expect(calls("send")).toHaveLength(1);
   expect(again.calls("send")).toEqual([{ account: 1, draft }]);
 });
@@ -323,6 +323,46 @@ test("a reply quotes the message, and is discarded only after a question", async
   await user.click(await button("Discard"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(localStorage.length).toBe(0);
+});
+
+test("files of a message are saved", async () => {
+  const { mock, calls, user } = open();
+  await user.click(await message(/เชียงใหม่/));
+  await user.click(await button(/^ใบจองที่พัก.pdf/));
+  await screen.findByText("Saved ใบจองที่พัก.pdf");
+  expect(calls("save_file")).toEqual([{ account: 1, id: "trip", part: "1" }]);
+  await user.click(await button("Show"));
+  expect(calls("show_file")).toEqual([{ name: "ใบจองที่พัก.pdf" }]);
+  mock.failing.save_file = { signedOut: false, message: "Disk full" };
+  await user.click(await button(/^แผนที่.png/));
+  await screen.findByText("Disk full");
+});
+
+test("files are sent, and have to be chosen again after a restart", async () => {
+  const pick = (user: ReturnType<typeof open>["user"], ...files: File[]) =>
+    user.upload(document.querySelector<HTMLInputElement>("input[type=file]")!, files);
+  const first = open();
+  await first.user.click(await button("New message"));
+  await first.user.type(screen.getByLabelText("To"), "mali@example.com");
+  await pick(first.user, new File(["hi"], "a.txt", { type: "text/plain" }), new File([""], "b"));
+  await screen.findByText("a.txt");
+  cleanup();
+
+  const { calls, user } = open();
+  await screen.findByText(/Attach the crossed out files again/);
+  expect((await button("Send")).hasAttribute("disabled")).toBe(true);
+  await user.click(await button("Remove b"));
+  await pick(user, new File(["ho"], "a.txt", { type: "text/plain" }));
+  const large = new File([], "large.zip");
+  Object.defineProperty(large, "size", { value: 25 * 1024 * 1024 });
+  await pick(user, large);
+  await screen.findByText("Gmail sends at most 25 MB of files.");
+  await user.click(await button("Remove large.zip"));
+  await user.click(await button("Send"));
+  await waitFor(() => expect(calls("send")).toHaveLength(1));
+  expect(calls("send")[0]).toMatchObject({
+    draft: { files: [{ name: "a.txt", kind: "text/plain", data: btoa("ho") }] },
+  });
 });
 
 test("Mochi sleeps when all is read, wakes when poked, and can be hidden", async () => {

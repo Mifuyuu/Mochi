@@ -62,6 +62,7 @@ fn google(answer: impl Fn(&Request) -> (u16, Value) + Send + Sync + 'static) -> 
         token: format!("{address}/token"),
         revoke: format!("{address}/revoke"),
         mail: format!("{address}/mail"),
+        upload: format!("{address}/upload"),
     };
     gmail.pause = Duration::from_millis(1);
     (gmail, log)
@@ -113,6 +114,7 @@ fn text(text: &str) -> Body {
         html: false,
         text: text.into(),
         pictures: Vec::new(),
+        files: Vec::new(),
         reply_to: String::new(),
         cc: String::new(),
     }
@@ -312,10 +314,16 @@ fn a_reply_is_sent_in_its_thread_and_never_twice() {
             )
         }
         "GET /mail/messages/gone?format=metadata" => (404, json!({})),
-        "POST /mail/messages/send" => {
-            let body: Value = serde_json::from_str(&request.body).unwrap();
-            let raw = email::bytes(body["raw"].as_str().unwrap()).unwrap();
-            let mail = String::from_utf8(raw).unwrap();
+        "POST /upload/messages/send?uploadType=multipart" => {
+            let mut parts = request.body.split("--=_upload").skip(1);
+            let mut part = || parts.next().unwrap().split_once("\r\n\r\n").unwrap();
+            let start = request
+                .body
+                .starts_with("--=_upload\r\nContent-Type: application/json");
+            assert!(start && request.body.ends_with("\r\n--=_upload--\r\n"));
+            let body: Value = serde_json::from_str(part().1.trim()).unwrap();
+            let (kind, mail) = part();
+            assert_eq!(kind, "\r\nContent-Type: message/rfc822");
             assert!(mail.starts_with("From: me@send\r\nTo: a@x.org\r\n"));
             assert_eq!(
                 body["threadId"] == "t1",
@@ -338,10 +346,32 @@ fn a_reply_is_sent_in_its_thread_and_never_twice() {
     };
     assert_eq!(send("Re: Hi", Some("1")), Ok(()));
     assert_eq!(send("Re: Hi", Some("gone")), Ok(()));
-    assert_eq!(count(&log, "POST /mail/messages/send"), 2);
+    assert_eq!(count(&log, "POST /upload/messages/send"), 2);
     let error = send("Fails", None).unwrap_err().to_string();
     assert!(error.contains("Look in Sent"), "{error}");
-    assert_eq!(count(&log, "POST /mail/messages/send"), 3);
+    assert_eq!(count(&log, "POST /upload/messages/send"), 3);
+}
+
+#[test]
+fn a_file_is_found_by_its_place() {
+    let (gmail, _) = google(|request| match request.line.as_str() {
+        "POST /token" => token(request),
+        "GET /mail/messages/1?format=full" => {
+            let large = json!({"partId": "1", "filename": "a.pdf", "body": {"attachmentId": "x"}});
+            let small = json!({"partId": "2", "filename": "b.txt", "body": {"data": "aGk="}});
+            (
+                200,
+                json!({"payload": {"partId": "", "parts": [large, small]}}),
+            )
+        }
+        "GET /mail/messages/1/attachments/x" => (200, json!({"data": "aG8="})),
+        line => panic!("{line}"),
+    });
+    credentials::save("me@file", "r").unwrap();
+    let file = |part| gmail.file("me@file", &"1".into(), part);
+    assert_eq!(file("1"), Ok(("a.pdf".into(), b"ho".to_vec())));
+    assert_eq!(file("2"), Ok(("b.txt".into(), b"hi".to_vec())));
+    assert!(file("3").is_err());
 }
 
 #[test]

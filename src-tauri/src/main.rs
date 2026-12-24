@@ -4,6 +4,7 @@ mod auth;
 mod credentials;
 mod draft;
 mod email;
+mod files;
 mod gmail;
 mod mail;
 mod notify;
@@ -114,6 +115,36 @@ async fn change(
 #[tauri::command]
 async fn send(app: Shared<'_>, account: AccountId, draft: Draft) -> Result<(), Error> {
     blocking(app, move |_, service| service.send(account, &draft)).await
+}
+
+fn downloads(window: &AppHandle) -> Result<PathBuf, Error> {
+    let failed = |e| Error::Failed(format!("Could not find the Downloads folder: {e}"));
+    window.path().download_dir().map_err(failed)
+}
+
+/// Returns the name the file got in the Downloads folder.
+#[tauri::command]
+async fn save_file(
+    window: AppHandle,
+    app: Shared<'_>,
+    account: AccountId,
+    id: MessageId,
+    part: String,
+) -> Result<String, Error> {
+    blocking(app, move |_, service| {
+        let folder = downloads(&window)?;
+        let (name, content) = service.file(account, &id, &part)?;
+        Ok(files::save(&folder, &name, &content)?)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn show_file(window: AppHandle, app: Shared<'_>, name: String) -> Result<(), Error> {
+    blocking(app, move |_, _| {
+        Ok(files::show(&downloads(&window)?, &name)?)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -245,6 +276,8 @@ fn main() {
             body,
             change,
             send,
+            save_file,
+            show_file,
             attachment,
             web_picture,
             sign_in,

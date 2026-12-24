@@ -89,9 +89,20 @@ pub struct Body {
     pub text: String,
     /// The pictures that came with the message.
     pub pictures: Vec<Picture>,
+    /// The files that came with it, except pictures that are part of the text.
+    pub files: Vec<File>,
     /// Where the sender wants replies, if not where the message came from.
     pub reply_to: String,
     pub cc: String,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct File {
+    /// Its place in the message, to fetch it by.
+    pub part: String,
+    pub name: String,
+    /// In bytes.
+    pub size: u64,
 }
 
 /// A message to send, as the user wrote it. The first three are lists of addresses.
@@ -104,6 +115,18 @@ pub struct Draft {
     pub text: String,
     /// The message it is a reply to.
     pub answers: Option<MessageId>,
+    #[serde(default)]
+    pub files: Vec<Attached>,
+}
+
+/// A file to send.
+#[derive(Deserialize)]
+pub struct Attached {
+    pub name: String,
+    /// Such as `image/png`, or empty if it is not known.
+    pub kind: String,
+    /// In base64.
+    pub data: String,
 }
 
 #[derive(Debug, PartialEq, Serialize)]

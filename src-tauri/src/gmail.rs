@@ -6,7 +6,6 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use base64::Engine;
 use serde_json::{Value, json};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::{Agent, http::Response};
@@ -26,7 +25,11 @@ use tests::credentials;
 const PAGE_SIZE: usize = 50;
 const CONNECTIONS: usize = 8;
 const RETRIES: u32 = 3;
-const SEND: &str = "messages/send";
+/// Uploads the mail as it is, which has room for files.
+const SEND: &str = "messages/send?uploadType=multipart";
+/// For the whole of a request, and for one with files, as some connections are slow.
+const TIMEOUT: Duration = Duration::from_secs(30);
+const FILE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const MAX_ANSWER: u64 = 64 * 1024 * 1024;
 
 struct Addresses {
@@ -34,6 +37,7 @@ struct Addresses {
     token: String,
     revoke: String,
     mail: String,
+    upload: String,
 }
 
 pub struct Gmail {
@@ -59,7 +63,7 @@ impl Gmail {
     pub fn new(client_file: PathBuf) -> Gmail {
         let agent = Agent::config_builder()
             .tls_config(tls())
-            .timeout_global(Some(Duration::from_secs(30)))
+            .timeout_global(Some(TIMEOUT))
             .http_status_as_error(false)
             .max_redirects(0)
             .max_idle_connections_per_host(CONNECTIONS)
@@ -72,6 +76,7 @@ impl Gmail {
                 token: "https://oauth2.googleapis.com/token".into(),
                 revoke: "https://oauth2.googleapis.com/revoke".into(),
                 mail: "https://gmail.googleapis.com/gmail/v1/users/me".into(),
+                upload: "https://gmail.googleapis.com/upload/gmail/v1/users/me".into(),
             },
             open_browser: auth::open_browser,
             pause: Duration::from_secs(1),
@@ -121,6 +126,20 @@ impl Gmail {
 
     /// Asks Gmail for `path`, or posts `body` to it.
     fn call(&self, email: &str, path: &str, body: Option<&Value>) -> Result<Value, Error> {
+        let body = body.map(Value::to_string);
+        let body = body
+            .as_ref()
+            .map(|body| ("application/json", body.as_bytes()));
+        self.request(email, path, body)
+    }
+
+    /// The same with any body, which comes with its type.
+    fn request(
+        &self,
+        email: &str,
+        path: &str,
+        body: Option<(&str, &[u8])>,
+    ) -> Result<Value, Error> {
         let mut rejected: Option<String> = None;
         let mut retries = 0;
         loop {
@@ -168,15 +187,25 @@ impl Gmail {
         &self,
         token: &str,
         path: &str,
-        body: Option<&Value>,
+        body: Option<(&str, &[u8])>,
     ) -> Result<Response<ureq::Body>, ureq::Error> {
-        let url = format!("{}/{path}", self.addresses.mail);
+        let addresses = &self.addresses;
+        let (base, files) = match path {
+            SEND => (&addresses.upload, true),
+            path => (&addresses.mail, path.contains("/attachments/")),
+        };
+        let timeout = Some(if files { FILE_TIMEOUT } else { TIMEOUT });
+        let url = format!("{base}/{path}");
         let token = format!("Bearer {token}");
         match body {
-            None => self.agent.get(url).header("Authorization", token).call(),
-            Some(body) => {
+            None => {
+                let request = self.agent.get(url).header("Authorization", token);
+                request.config().timeout_global(timeout).build().call()
+            }
+            Some((kind, body)) => {
                 let request = self.agent.post(url).header("Authorization", token);
-                request.send_json(body)
+                let request = request.header("Content-Type", kind);
+                request.config().timeout_global(timeout).build().send(body)
             }
         }
     }
@@ -254,11 +283,16 @@ impl Server for Gmail {
             },
         };
         let mail = draft::write(email, draft, original.get("payload"))?;
-        let mut message = json!({"raw": email::BASE64.encode(mail)});
-        if let Some(thread) = original["threadId"].as_str() {
-            message["threadId"] = thread.into();
-        }
-        self.call(email, SEND, Some(&message))?;
+        let about = match original["threadId"].as_str() {
+            Some(thread) => json!({"threadId": thread}),
+            None => json!({}),
+        };
+        let upload = format!(
+            "--=_upload\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{about}\r\n\
+             --=_upload\r\nContent-Type: message/rfc822\r\n\r\n{mail}\r\n--=_upload--\r\n"
+        );
+        let kind = "multipart/related; boundary=\"=_upload\"";
+        self.request(email, SEND, Some((kind, upload.as_bytes())))?;
         Ok(())
     }
 
@@ -273,6 +307,21 @@ impl Server for Gmail {
         let path = format!("messages/{id}/attachments/{part}");
         let answer = self.call(email, &path, None)?;
         email::bytes(answer["data"].as_str().unwrap_or_default())
+    }
+
+    fn file(&self, email: &str, id: &MessageId, part: &str) -> Result<(String, Vec<u8>), Error> {
+        let message = self.call(email, &format!("messages/{id}?format=full"), None)?;
+        let missing = || Error::Failed("This file is no longer in the message.".into());
+        let part = email::part(&message["payload"], part).ok_or_else(missing)?;
+        let body = &part["body"];
+        let content = match body["attachmentId"].as_str() {
+            Some(attachment) => self.attachment(email, id, attachment)?,
+            None => email::bytes(body["data"].as_str().unwrap_or_default())?,
+        };
+        Ok((
+            part["filename"].as_str().unwrap_or_default().into(),
+            content,
+        ))
     }
 
     fn change(&self, email: &str, id: &MessageId, change: Change) -> Result<(), Error> {

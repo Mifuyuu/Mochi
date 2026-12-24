@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { Archive, type LucideIcon, Mail, Reply, ReplyAll, Star, Trash2 } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Archive, Download, Loader2, type LucideIcon, Mail, Reply, ReplyAll, Star, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -16,7 +16,8 @@ import {
 } from "./components/ui/alert-dialog";
 import { Avatar, AvatarFallback } from "./components/ui/avatar";
 import { Button } from "./components/ui/button";
-import { longDate, names, recipients } from "./format";
+import type { Beginning } from "./composer";
+import { fileSize, longDate, names, recipients } from "./format";
 import { cn } from "./lib/utils";
 import { safeHtml, splitLinks, webAddress } from "./html";
 import { Failed, Waiting } from "./states";
@@ -29,7 +30,7 @@ type Props = {
   /** The body was loaded, so the message has been read. */
   onRead: (message: api.Message) => void;
   onChange: (change: api.Change) => void;
-  onReply: (draft: api.Draft) => void;
+  onReply: (draft: Beginning) => void;
   onSignIn: () => void;
 };
 
@@ -107,6 +108,15 @@ export function Reader({ account, own, message, onRead, onChange, onReply, onSig
           </div>
           <time className="text-xs text-muted-foreground">{longDate(message.received)}</time>
         </div>
+        {!!body.data?.files.length && (
+          <ul aria-label="Files" className="flex max-h-28 flex-wrap gap-2 overflow-y-auto">
+            {body.data.files.map((file) => (
+              <li key={file.part} className="max-w-full">
+                <SaveFile account={account} id={message.id} file={file} />
+              </li>
+            ))}
+          </ul>
+        )}
       </header>
       {body.data ? (
         <Content account={account} id={message.id} body={body.data} onLink={follow} />
@@ -138,6 +148,35 @@ export function Reader({ account, own, message, onRead, onChange, onReply, onSig
         </AlertDialogContent>
       </AlertDialog>
     </article>
+  );
+}
+
+function SaveFile({ account, id, file }: { account: number; id: string; file: api.File }) {
+  const saving = useMutation<string, api.Problem>({
+    mutationFn: () => api.saveFile(account, id, file.part),
+    onSuccess: (name) =>
+      toast(`Saved ${name}`, {
+        description: "It is in your Downloads folder.",
+        action: {
+          label: "Show",
+          onClick: () => void api.showFile(name).catch((e: api.Problem) => toast.error(e.message)),
+        },
+      }),
+    onError: (problem) => toast.error(problem.message),
+  });
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="max-w-full"
+      title={`Save ${file.name}`}
+      disabled={saving.isPending}
+      onClick={() => saving.mutate()}
+    >
+      {saving.isPending ? <Loader2 className="animate-spin" /> : <Download />}
+      <span className="truncate">{file.name}</span>
+      <span className="text-xs font-normal text-muted-foreground">{fileSize(file.size)}</span>
+    </Button>
   );
 }
 

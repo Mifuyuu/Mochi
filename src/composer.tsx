@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { Loader2, SendHorizontal, X } from "lucide-react";
+import { Loader2, Paperclip, SendHorizontal, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -15,15 +15,40 @@ import {
   AlertDialogTitle,
 } from "./components/ui/alert-dialog";
 import { Button } from "./components/ui/button";
+import { fileSize } from "./format";
+import { cn } from "./lib/utils";
 
+export type Beginning = Omit<api.Draft, "files">;
+/** A file to send. It has to be chosen again after Mochi was closed, as only its name is kept. */
+type Chosen = { name: string; size: number; file: File | null };
 /** `start` is the text it began with, such as the quote in a reply. */
-export type Writing = api.Draft & { account: number; start: string };
+export type Writing = Beginning & { account: number; start: string; files: Chosen[] };
+
+/** What Gmail allows, for all files together. */
+const MAX_FILES = 25 * 1024 * 1024;
 
 // Kept on this computer until it is sent or discarded, so that closing the window loses nothing.
 const KEY = "draft";
-const keep = (draft: Writing) => localStorage.setItem(KEY, JSON.stringify(draft));
+const keep = (draft: Writing) => {
+  const files = draft.files.map((file) => ({ ...file, file: null }));
+  localStorage.setItem(KEY, JSON.stringify({ ...draft, files }));
+};
 export const forget = () => localStorage.removeItem(KEY);
-export const kept = (): Writing | null => JSON.parse(localStorage.getItem(KEY) ?? "null");
+export const kept = (): Writing | null => {
+  const draft = JSON.parse(localStorage.getItem(KEY) ?? "null");
+  // Those from before there were files have none.
+  return draft && { files: [], ...draft };
+};
+
+const read = ({ name, file }: Chosen) =>
+  new Promise<api.Draft["files"][number]>((resolve, reject) => {
+    const reader = new FileReader();
+    // After the comma of a “data:” address.
+    reader.onload = () => resolve({ name, kind: file!.type, data: String(reader.result).split(",")[1] ?? "" });
+    // Such as when it was changed or deleted since.
+    reader.onerror = () => reject({ signedOut: false, message: `“${name}” could not be read. Attach it again.` });
+    reader.readAsDataURL(file!);
+  });
 
 export function Composer(props: {
   draft: Writing;
@@ -40,9 +65,9 @@ export function Composer(props: {
     props.onClose();
   };
   const sending = useMutation<unknown, api.Problem>({
-    mutationFn: () => {
-      const { account, start: _, ...mail } = draft;
-      return api.send(account, mail);
+    mutationFn: async () => {
+      const { account, start: _, files, ...mail } = draft;
+      return api.send(account, { ...mail, files: await Promise.all(files.map(read)) });
     },
     onSuccess: () => {
       close();
@@ -60,17 +85,35 @@ export function Composer(props: {
     text.current!.setSelectionRange(0, 0);
   }, [props.draft]);
 
+  const change = (changes: Partial<Writing>) => {
+    const changed = { ...draft, ...changes };
+    setDraft(changed);
+    keep(changed);
+  };
+  const picker = useRef<HTMLInputElement>(null);
+  const attach = (list: FileList | null) => {
+    const chosen = [...(list ?? [])].map((file) => ({ name: file.name, size: file.size, file }));
+    // In the place of those with the same name that have to be chosen again.
+    const others = draft.files.filter(({ name, file }) => file || !chosen.some((one) => one.name === name));
+    change({ files: [...others, ...chosen] });
+  };
+  const missing = draft.files.some(({ file }) => !file);
+  const tooLarge = draft.files.reduce((sum, { size }) => sum + size, 0) > MAX_FILES;
+  const problem = missing
+    ? "Mochi was closed since. Attach the crossed out files again, or remove them."
+    : tooLarge
+      ? "Gmail sends at most 25 MB of files."
+      : sending.error?.message;
+
   const field = (name: "to" | "cc" | "bcc" | "subject" | "text") => ({
     value: draft[name],
     disabled: sending.isPending,
-    onChange: (event: { target: { value: string } }) => {
-      const changed = { ...draft, [name]: event.target.value };
-      setDraft(changed);
-      keep(changed);
-    },
+    onChange: (event: { target: { value: string } }) => change({ [name]: event.target.value }),
   });
   const written =
-    draft.text !== draft.start || (!draft.answers && !!(draft.to || draft.cc || draft.bcc || draft.subject));
+    draft.text !== draft.start ||
+    draft.files.length > 0 ||
+    (!draft.answers && !!(draft.to || draft.cc || draft.bcc || draft.subject));
   const title = draft.answers ? "Reply" : "New message";
 
   return (
@@ -139,13 +182,55 @@ export function Composer(props: {
           className="min-h-0 flex-1 resize-none bg-transparent px-4 py-3 text-sm leading-6 outline-none"
           {...field("text")}
         />
+        {draft.files.length > 0 && (
+          <ul aria-label="Files" className="flex max-h-24 shrink-0 flex-wrap gap-2 overflow-y-auto px-4 pt-2">
+            {draft.files.map((file, i) => (
+              <li key={i} className="flex h-7 max-w-full items-center gap-2 rounded-md border pl-2.5 text-xs">
+                <span className={cn("truncate", !file.file && "line-through")}>{file.name}</span>
+                <span className="shrink-0 text-muted-foreground">{fileSize(file.size)}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`Remove ${file.name}`}
+                  disabled={sending.isPending}
+                  onClick={() => change({ files: draft.files.filter((_, other) => other !== i) })}
+                >
+                  <X />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
         <footer className="flex items-center gap-3 px-4 py-3">
-          <Button type="submit" disabled={sending.isPending || !(draft.to + draft.cc + draft.bcc).trim()}>
+          <Button type="submit" disabled={sending.isPending || missing || tooLarge || !(draft.to + draft.cc + draft.bcc).trim()}>
             {sending.isPending ? <Loader2 className="animate-spin" /> : <SendHorizontal />} Send
           </Button>
-          {sending.error && (
+          <input
+            ref={picker}
+            type="file"
+            multiple
+            hidden
+            onChange={(event) => {
+              attach(event.target.files);
+              // So that the same one can be chosen again.
+              event.target.value = "";
+            }}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Attach files"
+            title="Attach files"
+            disabled={sending.isPending}
+            onClick={() => picker.current!.click()}
+          >
+            <Paperclip />
+          </Button>
+          {problem && (
             <p role="alert" className="min-w-0 flex-1 text-xs break-words text-destructive">
-              {sending.error.message}
+              {problem}
             </p>
           )}
         </footer>

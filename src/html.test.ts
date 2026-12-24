@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { safeHtml, splitLinks, webAddress } from "./html";
 
 const safe = (text: string, pictures: Parameters<typeof safeHtml>[0]["pictures"] = []) => {
-  const page = safeHtml({ html: true, text, pictures, replyTo: "", cc: "" });
+  const page = safeHtml({ html: true, text, pictures, files: [], replyTo: "", cc: "" });
   return { content: page.slice(page.indexOf("<body>") + 6, page.indexOf("</body>")), page };
 };
 

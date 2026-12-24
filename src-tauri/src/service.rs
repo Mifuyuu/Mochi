@@ -20,6 +20,8 @@ pub trait Server: Send + Sync {
     fn messages(&self, email: &str, ids: &[MessageId]) -> Result<Vec<Message>, Error>;
     fn body(&self, email: &str, id: &MessageId) -> Result<Body, Error>;
     fn attachment(&self, email: &str, id: &MessageId, part: &str) -> Result<Vec<u8>, Error>;
+    /// The name and content of a file in a message.
+    fn file(&self, email: &str, id: &MessageId, part: &str) -> Result<(String, Vec<u8>), Error>;
     fn change(&self, email: &str, id: &MessageId, change: Change) -> Result<(), Error>;
     fn deliver(&self, email: &str, draft: &Draft) -> Result<(), Error>;
     /// Lets the user sign in, suggesting `email`, and returns the address they chose.
@@ -132,6 +134,15 @@ impl Service {
         self.server.attachment(&self.email(account)?, id, part)
     }
 
+    pub fn file(
+        &self,
+        account: AccountId,
+        id: &MessageId,
+        part: &str,
+    ) -> Result<(String, Vec<u8>), Error> {
+        self.server.file(&self.email(account)?, id, part)
+    }
+
     pub fn change(&self, account: AccountId, id: &MessageId, change: Change) -> Result<(), Error> {
         let email = self.email(account)?;
         self.changed.lock().unwrap().push(Changed {
@@ -225,6 +236,10 @@ mod tests {
         }
 
         fn attachment(&self, _: &str, _: &MessageId, _: &str) -> Result<Vec<u8>, Error> {
+            unreachable!()
+        }
+
+        fn file(&self, _: &str, _: &MessageId, _: &str) -> Result<(String, Vec<u8>), Error> {
             unreachable!()
         }
 

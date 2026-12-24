@@ -272,7 +272,7 @@ Phases A to D are complete on Windows 11, first with CPUI and since 2026-12-24 w
 Working on it:
 - Run with `npx tauri dev`. Build with `npx tauri build --no-bundle`, which writes `src-tauri/target/release/mochi.exe`. A running `mochi.exe` must be closed first.
 - `npm run dev -- --mode mock` shows the interface with made-up mail at http://localhost:1420, in any browser. `#welcome` shows it without an account and `#read` with everything read.
-- Test with `npm test` (26 tests) and, in `src-tauri`, `cargo test` (33 tests, and one that shows a real notification: `cargo test -- --ignored`). All pass; `cargo fmt --check`, `cargo clippy` and `tsc` are clean.
+- Test with `npm test` (29 tests) and, in `src-tauri`, `cargo test` (38 tests, and one that shows a real notification: `cargo test -- --ignored`). All pass; `cargo fmt --check`, `cargo clippy` and `tsc` are clean.
 - The CPUI version is in `backup/cpui-2026-12-24`, with its program.
 
 Rust, in `src-tauri/src`:
@@ -285,6 +285,7 @@ Rust, in `src-tauri/src`:
 - Notifications, in `notify.rs`: one for each unread new message, or one for all if there are more than 3. Selecting one opens the message. They are on unless turned off in Settings, for all accounts or for one. An account that Google signed out is told about once. Windows takes the name and icon from `HKCU\Software\Classes\AppUserModelId\mail.mochi.desktop`, which Mochi writes at each start.
 - Changes to messages (read, starred, archived, deleted) are one command, `change`, which sets labels with `messages.modify`. Deleting adds `TRASH`, which Google's guide to labels allows, so that Undo can put back exactly what was there. Gmail empties its Trash after 30 days. A list that was asked for before a change gets the change applied in `service.rs`.
 - Sending, in `draft.rs`: writes plain text with checked addresses, and no text the user or a sender wrote can add a header. Gmail adds the date and the id. A reply names the message it answers and its thread. If Gmail's answer does not tell whether a message was sent, Mochi does not send it again but says to look in Sent.
+- Files: a message is uploaded to Gmail as it is, with up to 25 MB of files. The window reads the files the user chose and hands them to Rust. Received files are saved by `files.rs` in the Downloads folder, under a name made safe, never over another file, and marked as coming from the internet so that Windows warns before it runs them. Mochi never opens them; “Show” only selects one in its folder.
 - Bodies, in `email.rs`: finds the HTML, or the plain text if there is none, and the pictures that came with the message.
 - Storage, in `storage.rs`: accounts, message details, folders and settings in SQLite, keyed by account. Bodies are not stored, and only the first page of each folder is. To change the schema, add a migration at the end of `MIGRATIONS`; never change an old one.
 - App data is in `%LOCALAPPDATA%\Mochi Mail`, or `~/Library/Application Support/Mochi Mail` on macOS. The WebView keeps its own files in a folder called `mail.mochi.desktop`.
@@ -295,9 +296,9 @@ Interface, in `src`:
 - Saved messages show while a folder loads. If loading fails, the error shows instead, as offline use is not a goal. The next page loads when the end of the list comes into view.
 - On Windows, WebView2 draws shapes without the graphics card (`BROWSER` in `main.rs`), as their edges were jagged on screens at 100 %.
 - The buttons above an open message star, archive or delete it, or mark it unread. The list changes at once, and back if Gmail refuses. Archiving and deleting can be undone for 8 seconds. A message that loses its star stays in Starred until a refresh.
-- Writing, in `composer.tsx`: new messages, Reply and Reply all, one at a time, in a panel that stays while other mail is read. What is being written is kept on this computer until it is sent, discarded, or its account is signed out.
+- Writing, in `composer.tsx`: new messages, Reply and Reply all, one at a time, in a panel that stays while other mail is read. What is being written is kept on this computer until it is sent, discarded, or its account is signed out. Of its files only the names are kept, so they have to be chosen again after Mochi was closed, and it cannot be sent before that.
 - Settings, in `settings.tsx`: notifications, and signing out of an account, which also deletes what was saved of it.
-- Mochi, in `mochi.tsx`: egg-colored in both themes, without pink cheeks, as the user chose, while the logo stays in one color. Its eyes follow the pointer, it squishes when clicked, and it sleeps when the loaded inbox is read. It is only where no message is open, rests when nothing happens, respects the system setting for less motion, and can be hidden.
+- Mochi, in `mochi.tsx`: egg-colored in both themes, drawn flat with an outline and without pink cheeks, as the user chose, while the logo stays in one color. Its eyes follow the pointer, it squishes when clicked, and it sleeps when the loaded inbox is read. It is only where no message is open, rests when nothing happens, respects the system setting for less motion, and can be hidden.
 - Logo: `assets/logo.svg` (one color) and `assets/icon.svg` (tile). `mochi.tsx` draws the same shape. After a change, run `npx tauri icon assets/icon.svg -o src-tauri/icons`, then `python assets/icon.py`, which draws the Windows icon at each size.
 - The “Sign in with Google” button follows Google's branding rules: `assets/google.png` is its official logo, only made smaller. Do not recolor it.
 
@@ -323,14 +324,14 @@ Known limitations:
 - When the Worker fails, pictures are missing without a message.
 - Not tested on macOS, or with a screen reader. On macOS the window buttons are also on the right, unlike other apps there.
 - Not checked by hand: dragging the title bar, resizing by the edges, and Snap Layouts, which may not show over the maximize button.
-- No search, forwarding, attaching files or formatted text yet. A message being written is not in Gmail's Drafts. No Trash folder either: older deleted mail has to be taken back in Gmail.
-- Starring, archiving, deleting and sending are tested against a made-up Gmail only, not yet with a real account.
+- No search, forwarding or formatted text yet. A message being written is not in Gmail's Drafts. No Trash folder either: older deleted mail has to be taken back in Gmail.
+- Starring, archiving, deleting, sending, and files in both directions are tested against a made-up Gmail only, not yet with a real account.
 - Sent mail has only the address of the account as its sender, without a name, and no signature. Whether Gmail adds the name is not checked.
 - One message at a time: several cannot be selected, and there are no keyboard shortcuts for the buttons.
 - Only new mail comes by itself. What changes elsewhere, such as mail read on a phone, shows after pressing Refresh.
 - No new mail or notifications while Mochi is closed: it does not stay in the background. Selecting a notification after that does nothing.
 - On a Mac, notifications are written but not tried, and selecting one does nothing.
-- Attached files other than pictures are not listed, and nothing can be saved.
+- Files cannot be dropped on the window, and one without a name, such as some invitations, is not listed. On a Mac, saved files are not marked as coming from the internet.
 - HTML messages are always on white, also in the dark theme. Background pictures from the web are never shown.
 - Not claimed to match Gmail: newsletters are only checked with made-up samples.
 - Unread counts cover the loaded messages only; a plus means there may be more.

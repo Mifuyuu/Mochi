@@ -8,9 +8,9 @@ use encoding_rs::{Encoding, WINDOWS_1252};
 use serde_json::Value;
 use url::Url;
 
-use crate::mail::{Body, Error, Picture};
+use crate::mail::{Body, Error, File, Picture};
 
-pub const BASE64: GeneralPurpose = GeneralPurpose::new(
+const BASE64: GeneralPurpose = GeneralPurpose::new(
     &URL_SAFE,
     GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
 );
@@ -23,6 +23,8 @@ pub fn read(
 ) -> Result<Body, Error> {
     let mut pictures = Vec::new();
     find_pictures(payload, &mut pictures)?;
+    let mut files = Vec::new();
+    find_files(payload, &mut files);
     let texts = texts(payload, fetch)?;
     let html = texts.iter().any(|text| text.html);
     let texts = texts.into_iter().map(|text| {
@@ -36,6 +38,7 @@ pub fn read(
         html,
         text: texts.collect::<Vec<_>>().join("\n\n"),
         pictures,
+        files,
         reply_to: header(payload, "Reply-To").into(),
         cc: header(payload, "Cc").into(),
     })
@@ -75,6 +78,35 @@ fn find_pictures(part: &Value, found: &mut Vec<Picture>) -> Result<(), Error> {
         data,
     });
     Ok(())
+}
+
+fn find_files(part: &Value, found: &mut Vec<File>) {
+    for part in part["parts"].as_array().into_iter().flatten() {
+        find_files(part, found);
+    }
+    let name = part["filename"].as_str().unwrap_or_default();
+    let kind = part["mimeType"].as_str().unwrap_or_default();
+    let disposition = header(part, "Content-Disposition").trim_start();
+    let inline = disposition
+        .get(..6)
+        .is_some_and(|start| start.eq_ignore_ascii_case("inline"));
+    let in_text = kind.starts_with("image/") && inline && !header(part, "Content-ID").is_empty();
+    if !name.is_empty() && !in_text {
+        found.push(File {
+            part: part["partId"].as_str().unwrap_or_default().into(),
+            name: name.into(),
+            size: part["body"]["size"].as_u64().unwrap_or_default(),
+        });
+    }
+}
+
+/// The part with this place in a message.
+pub fn part<'a>(root: &'a Value, id: &str) -> Option<&'a Value> {
+    if root["partId"] == id {
+        return Some(root);
+    }
+    let mut parts = root["parts"].as_array().into_iter().flatten();
+    parts.find_map(|inner| part(inner, id))
 }
 
 struct Text {
@@ -221,6 +253,30 @@ mod tests {
         );
         assert_eq!((logo.part.as_deref(), &logo.data), (Some("a1"), &None));
         assert_eq!(small.data.as_deref(), Some("data:image/gif;base64,/+8="));
+    }
+
+    #[test]
+    fn files_are_listed_without_the_pictures_of_the_text() {
+        let picture = |id: &str, place: &str| {
+            json!({
+                "partId": id, "mimeType": "image/png", "filename": "p.png", "body": {"size": 5},
+                "headers": [
+                    {"name": "Content-ID", "value": "<p>"},
+                    {"name": "Content-Disposition", "value": place},
+                ],
+            })
+        };
+        let pdf = json!({
+            "partId": "1.2", "mimeType": "application/pdf", "filename": "x.pdf",
+            "body": {"attachmentId": "a", "size": 7},
+        });
+        let inner = json!({"partId": "1", "parts": [picture("1.1", "INLINE; x"), pdf]});
+        let mail = json!({"partId": "", "parts": [inner, picture("2", "attachment")]});
+        let files = read(&mail).files;
+        let files: Vec<_> = files.iter().map(|f| (&*f.part, &*f.name, f.size)).collect();
+        assert_eq!(files, [("1.2", "x.pdf", 7), ("2", "p.png", 5)]);
+        assert_eq!(super::part(&mail, "1.2").unwrap()["filename"], "x.pdf");
+        assert!(super::part(&mail, "3").is_none());
     }
 
     #[test]

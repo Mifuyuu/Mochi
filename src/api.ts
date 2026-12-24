@@ -20,11 +20,15 @@ export type Message = {
 export type Change = Partial<Pick<Message, "unread" | "starred" | "inbox" | "trashed">>;
 export type Page = { messages: Message[]; next: string | null };
 export type Picture = { cid: string; name: string; part: string | null; data: string | null };
+/** `part` is its place in the message, and `size` is in bytes. */
+export type File = { part: string; name: string; size: number };
 /** Comes from anyone: never put `text` in the page before `safeHtml`. */
 export type Body = {
   html: boolean;
   text: string;
   pictures: Picture[];
+  /** Without the pictures that are part of the text. */
+  files: File[];
   /** Where the sender wants replies, or empty. */
   replyTo: string;
   cc: string;
@@ -37,6 +41,8 @@ export type Draft = {
   subject: string;
   text: string;
   answers: string | null;
+  /** With their data in base64. */
+  files: { name: string; kind: string; data: string }[];
 };
 /** Sent when mail arrives. */
 export type NewMail = { account: number; messages: Message[] };
@@ -54,6 +60,10 @@ export const body = (account: number, id: string) => invoke<Body>("body", { acco
 export const change = (account: number, id: string, change: Change) =>
   invoke("change", { account, id, change });
 export const send = (account: number, draft: Draft) => invoke("send", { account, draft });
+/** Saves a file in the Downloads folder, and returns the name it got. */
+export const saveFile = (account: number, id: string, part: string) =>
+  invoke<string>("save_file", { account, id, part });
+export const showFile = (name: string) => invoke("show_file", { name });
 export const attachment = (account: number, id: string, part: string) =>
   invoke<ArrayBuffer>("attachment", { account, id, part });
 export const webPicture = (address: string) => invoke<ArrayBuffer>("web_picture", { address });

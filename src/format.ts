@@ -51,3 +51,9 @@ export function longDate(received: number): string {
     hourCycle: "h23",
   });
 }
+
+export function fileSize(bytes: number): string {
+  if (bytes < 1000) return `${bytes} B`;
+  const [size, unit] = bytes < 1_000_000 ? [bytes / 1024, "KB"] : [bytes / 1024 / 1024, "MB"];
+  return `${size.toFixed(size < 9.95 ? 1 : 0)} ${unit}`;
+}

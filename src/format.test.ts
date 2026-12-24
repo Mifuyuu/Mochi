@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { names, recipients, shortDate } from "./format";
+import { fileSize, names, recipients, shortDate } from "./format";
 
 test("names are taken from addresses", () => {
   expect(names("Mali <mali@example.com>")).toBe("Mali");
@@ -35,4 +35,10 @@ test("a reply goes to the sender, or to everyone but the user", () => {
   // To one's own message.
   expect(recipients({ ...mail, from: own }, own, false).to).toBe('"Suwan, B" <b@example.com>');
   expect(recipients({ from: own, to: own, replyTo: "", cc: "" }, own, true)).toEqual({ to: own, cc: "" });
+});
+
+test("sizes of files are short", () => {
+  expect([0, 999, 1500, 812_000, 1_300_000, 26_214_400].map(fileSize)).toEqual([
+    "0 B", "999 B", "1.5 KB", "793 KB", "1.2 MB", "25 MB",
+  ]);
 });

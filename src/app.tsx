@@ -12,7 +12,7 @@ import { Toaster, toast } from "sonner";
 import * as api from "./api";
 import google from "../assets/google.png";
 import { Button } from "./components/ui/button";
-import { Composer, forget, kept as keptDraft, type Writing } from "./composer";
+import { type Beginning, Composer, forget, kept as keptDraft, type Writing } from "./composer";
 import { MessageList } from "./message-list";
 import { Mochi } from "./mochi";
 import { Reader } from "./reader";
@@ -136,9 +136,9 @@ function Mail(props: {
   const [draft, setDraft] = useState<Writing | null>(keptDraft);
   // It goes with its account.
   const sender = props.accounts.find(({ id }) => id === draft?.account);
-  const write = (draft: api.Draft) => {
+  const write = (draft: Beginning) => {
     if (sender) toast("Send or discard the message you are writing first.");
-    else setDraft({ ...draft, account, start: draft.text });
+    else setDraft({ ...draft, account, start: draft.text, files: [] });
   };
   // Going to another folder or account closes the message.
   const open = opened?.place === place && isIn(folder, opened.message) ? opened.message : null;
