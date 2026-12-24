@@ -1,18 +1,7 @@
-import { Inbox, type LucideIcon, Plus, Send, Star, User, UserMinus } from "lucide-react";
+import { Inbox, type LucideIcon, Plus, Send, Settings, Star, User } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { Account, Folder } from "./api";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "./components/ui/alert-dialog";
 import { cn } from "./lib/utils";
 
 export const FOLDERS: Record<Folder, { name: string; icon: LucideIcon }> = {
@@ -54,11 +43,12 @@ export function Sidebar(props: {
   account: Account;
   folder: Folder;
   unread: (folder: Folder) => string | null;
-  removing: boolean;
+  /** Whether the settings are open, instead of a folder. */
+  settings: boolean;
   onAccount: (account: number) => void;
   onFolder: (folder: Folder) => void;
   onAdd: () => void;
-  onRemove: () => void;
+  onSettings: () => void;
 }) {
   return (
     <nav className="flex w-56 shrink-0 flex-col px-2 pb-2">
@@ -82,7 +72,7 @@ export function Sidebar(props: {
           <Item
             key={folder}
             icon={FOLDERS[folder].icon}
-            current={folder === props.folder}
+            current={!props.settings && folder === props.folder}
             onClick={() => props.onFolder(folder)}
             badge={props.unread(folder)}
           >
@@ -90,25 +80,9 @@ export function Sidebar(props: {
           </Item>
         ))}
       </div>
-      <AlertDialog>
-        <AlertDialogTrigger className={ITEM} disabled={props.removing}>
-          <UserMinus /> Remove account
-        </AlertDialogTrigger>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Remove {props.account.email} from Mochi?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Mochi signs out and deletes what it saved on this computer. Your mail stays in Gmail.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={props.onRemove}>
-              Remove
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <Item icon={Settings} current={props.settings} onClick={props.onSettings}>
+        Settings
+      </Item>
     </nav>
   );
 }

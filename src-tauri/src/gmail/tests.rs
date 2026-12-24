@@ -142,6 +142,9 @@ fn a_page_has_the_details_of_its_messages_newest_first() {
             let ids: Vec<_> = (0..20).map(|n| json!({"id": n.to_string()})).collect();
             (200, json!({"messages": ids, "nextPageToken": "c"}))
         }
+        "GET /mail/messages?labelIds=INBOX&maxResults=50" => {
+            (200, json!({"messages": [{"id": "9"}, {"id": "8"}]}))
+        }
         "GET /mail/messages?labelIds=SENT&maxResults=50" => (200, json!({})),
         line => {
             assert_eq!(request.token, "access-page");
@@ -166,8 +169,13 @@ fn a_page_has_the_details_of_its_messages_newest_first() {
     assert_eq!(first.preview, "Tom & Mali 's &lt;3");
     assert_eq!((first.received, first.unread), (119, true));
 
+    let ids = ["7".to_string(), "3".into(), "4".into()];
+    let some = gmail.messages("page@x", &ids).unwrap();
+    assert_eq!(some.iter().map(|m| &*m.id).collect::<Vec<_>>(), ["4", "3"]);
+
     let empty = gmail.page("page@x", Folder::Sent, None).unwrap();
     assert!(empty.messages.is_empty() && empty.next.is_none());
+    assert_eq!(gmail.newest("page@x").unwrap(), ["9", "8"]);
     // One token does for all of it.
     assert_eq!(count(&log, "POST /token"), 1);
 }

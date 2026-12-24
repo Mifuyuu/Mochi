@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import {
   type InfiniteData,
   useInfiniteQuery,
@@ -5,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
 
 import * as api from "./api";
@@ -14,6 +15,7 @@ import { Button } from "./components/ui/button";
 import { MessageList } from "./message-list";
 import { Mochi } from "./mochi";
 import { Reader } from "./reader";
+import { Settings } from "./settings";
 import { Sidebar } from "./sidebar";
 import { Failed, Waiting } from "./states";
 import { TitleBar } from "./title-bar";
@@ -106,9 +108,9 @@ function Accounts() {
     <Mail
       accounts={accounts.data}
       account={account}
-      removing={removal.isPending}
+      removing={removal.isPending ? removal.variables : null}
       onAccount={setChosen}
-      onRemove={() => removal.mutate(account.id)}
+      onRemove={removal.mutate}
       onSignIn={signIn}
     />
   );
@@ -117,9 +119,10 @@ function Accounts() {
 function Mail(props: {
   accounts: api.Account[];
   account: api.Account;
-  removing: boolean;
+  /** The account that is being signed out. */
+  removing: number | null;
   onAccount: (account: number) => void;
-  onRemove: () => void;
+  onRemove: (account: number) => void;
   onSignIn: (email: string | null) => void;
 }) {
   const client = useQueryClient();
@@ -127,6 +130,7 @@ function Mail(props: {
   const [folder, setFolder] = useState<api.Folder>("inbox");
   const [opened, setOpened] = useState<{ place: string; message: api.Message } | null>(null);
   const place = `${account} ${folder}`;
+  const [settings, setSettings] = useState(false);
   // Going to another folder or account closes the message.
   const open = opened?.place === place ? opened.message : null;
   const key = ["list", account, folder];
@@ -143,6 +147,22 @@ function Mail(props: {
   });
   const pages = list.data?.pages;
   const messages = pages ? distinct(pages) : saved.data?.length ? saved.data : undefined;
+
+  const { onAccount } = props;
+  useEffect(() => {
+    const arrived = listen<api.NewMail>("new-mail", ({ payload: { account, messages } }) => {
+      client.setQueryData<Pages>(["list", account, "inbox"], (data) => data && added(data, messages));
+    });
+    const selected = listen<api.OpenMail>("open-mail", ({ payload: { account, message } }) => {
+      onAccount(account);
+      setFolder("inbox");
+      setSettings(false);
+      setOpened(message && { place: `${account} inbox`, message });
+    });
+    return () => {
+      for (const listening of [arrived, selected]) void listening.then((stop) => stop());
+    };
+  }, [client, onAccount]);
 
   const refresh = () => {
     // Only the first page, as every page costs a part of what Gmail allows per minute.
@@ -175,47 +195,59 @@ function Mail(props: {
         account={props.account}
         folder={folder}
         unread={unread}
-        removing={props.removing}
-        onAccount={props.onAccount}
-        onFolder={setFolder}
+        settings={settings}
+        onAccount={(account) => {
+          setSettings(false);
+          onAccount(account);
+        }}
+        onFolder={(folder) => {
+          setSettings(false);
+          setFolder(folder);
+        }}
         onAdd={() => props.onSignIn(null)}
-        onRemove={props.onRemove}
+        onSettings={() => setSettings(true)}
       />
       <div className="mr-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-xl border bg-background text-foreground">
-        <MessageList
-          // Each folder has its own scroll position.
-          key={place}
-          folder={folder}
-          messages={messages}
-          open={open?.id ?? null}
-          unread={unread(folder)}
-          busy={list.isFetching}
-          problem={failed}
-          next={pages?.at(-1)?.next ?? null}
-          moreFailed={list.isFetchNextPageError}
-          onOpen={(message) => setOpened({ place, message })}
-          onRefresh={refresh}
-          onRetry={failed?.signedOut ? again : refresh}
-          onMore={() => void list.fetchNextPage()}
-        />
-        {open ? (
-          <Reader
-            key={`${account} ${open.id}`}
-            account={account}
-            message={open}
-            onRead={read}
-            onSignIn={again}
-          />
+        {settings ? (
+          <Settings accounts={props.accounts} signingOut={props.removing} onSignOut={props.onRemove} />
         ) : (
-          <div className="min-w-0 flex-1">
-            <Mochi asleep={caughtUp}>
-              {caughtUp ? (
-                <Words title="You’re all caught up">Mochi is taking a nap.</Words>
-              ) : (
-                <Words title="No message selected" />
-              )}
-            </Mochi>
-          </div>
+          <>
+            <MessageList
+              // Each folder has its own scroll position.
+              key={place}
+              folder={folder}
+              messages={messages}
+              open={open?.id ?? null}
+              unread={unread(folder)}
+              busy={list.isFetching}
+              problem={failed}
+              next={pages?.at(-1)?.next ?? null}
+              moreFailed={list.isFetchNextPageError}
+              onOpen={(message) => setOpened({ place, message })}
+              onRefresh={refresh}
+              onRetry={failed?.signedOut ? again : refresh}
+              onMore={() => void list.fetchNextPage()}
+            />
+            {open ? (
+              <Reader
+                key={`${account} ${open.id}`}
+                account={account}
+                message={open}
+                onRead={read}
+                onSignIn={again}
+              />
+            ) : (
+              <div className="min-w-0 flex-1">
+                <Mochi asleep={caughtUp}>
+                  {caughtUp ? (
+                    <Words title="You’re all caught up">Mochi is taking a nap.</Words>
+                  ) : (
+                    <Words title="No message selected" />
+                  )}
+                </Mochi>
+              </div>
+            )}
+          </>
         )}
       </div>
     </>
@@ -227,6 +259,11 @@ function distinct(pages: api.Page[]): api.Message[] {
   const all = pages.flatMap((page) => page.messages);
   return [...new Map(all.map((message) => [message.id, message])).values()];
 }
+
+const added = (data: Pages, messages: api.Message[]): Pages => ({
+  ...data,
+  pages: data.pages.map((page, i) => (i > 0 ? page : { ...page, messages: [...messages, ...page.messages] })),
+});
 
 const firstPage = (data: Pages): Pages => ({
   pages: data.pages.slice(0, 1),

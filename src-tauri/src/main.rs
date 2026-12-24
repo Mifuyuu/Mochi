@@ -5,22 +5,30 @@ mod credentials;
 mod email;
 mod gmail;
 mod mail;
+mod notify;
 mod service;
 mod storage;
+mod watch;
 mod web;
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use gmail::Gmail;
 use mail::{Account, AccountId, Body, Error, Folder, Message, MessageId, Page};
+use serde::Serialize;
 use service::Service;
 use storage::Store;
 use tauri::ipc::Response;
 use tauri::webview::NewWindowResponse;
 use tauri::window::Color;
-use tauri::{State, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, Manager, State, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
+use watch::Watch;
 use web::Web;
 
 /// For WebView2. The first is what Tauri sets by default. The second is because graphics cards draw
@@ -40,6 +48,12 @@ type Shared<'a> = State<'a, Arc<App>>;
 
 /// The name of the setting for the theme chosen in the title bar.
 const THEME: &str = "theme";
+
+/// The name of the setting for notifications of all accounts. Each account has one of its own.
+const NOTIFICATIONS: &str = "notifications";
+
+/// How often to look for new mail. A look costs 5 of the 6,000 units a user has per minute.
+const LOOK: Duration = Duration::from_secs(60);
 
 /// Runs `work` on a thread where it may block.
 async fn blocking<T: Send + 'static>(
@@ -150,6 +164,33 @@ async fn open_link(app: Shared<'_>, address: String) -> Result<(), Error> {
     .await
 }
 
+#[tauri::command]
+async fn notifications(app: Shared<'_>) -> Result<bool, Error> {
+    blocking(app, |_, service| notifications_on(service)).await
+}
+
+fn notifications_on(service: &Service) -> Result<bool, Error> {
+    Ok(service.setting(NOTIFICATIONS)?.as_deref() != Some("off"))
+}
+
+#[tauri::command]
+async fn set_notifications(app: Shared<'_>, on: bool) -> Result<(), Error> {
+    let value = if on { "on" } else { "off" };
+    blocking(app, move |_, service| {
+        service.save_setting(NOTIFICATIONS, value)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn set_account_notify(
+    app: Shared<'_>,
+    account: AccountId,
+    notify: bool,
+) -> Result<(), Error> {
+    blocking(app, move |_, service| service.set_notify(account, notify)).await
+}
+
 /// The page follows the theme of its window, as it would follow the system.
 #[tauri::command]
 async fn set_theme(app: Shared<'_>, window: WebviewWindow, dark: bool) -> Result<(), Error> {
@@ -198,6 +239,9 @@ fn main() {
             cancel_sign_in,
             remove,
             open_link,
+            notifications,
+            set_notifications,
+            set_account_notify,
             set_theme
         ])
         .setup(move |app| {
@@ -216,10 +260,88 @@ fn main() {
                 window = window.background_color(Color(23, 23, 23, 255));
             }
             window.build()?;
+            let app = app.handle().clone();
+            std::thread::spawn(move || watch(&app));
             Ok(())
         })
         .run(context)
         .expect("the window could not be opened");
+}
+
+/// New mail for the window to add to its list.
+#[derive(Clone, Serialize)]
+struct NewMail<'a> {
+    account: AccountId,
+    messages: &'a [Message],
+}
+
+/// What a selected notification is about.
+#[derive(Clone, Serialize)]
+struct OpenMail {
+    account: AccountId,
+    message: Option<Message>,
+}
+
+/// Looks for new mail for as long as Mochi runs.
+fn watch(app: &AppHandle) {
+    let state = app.state::<Arc<App>>().inner().clone();
+    let Ok(service) = &state.service else { return };
+    if let Some(Err(error)) = data_folder().map(|folder| notify::register(&folder)) {
+        eprintln!("notifications may not show: {error}");
+    }
+    let mut watch = Watch::default();
+    let mut signed_out = HashSet::new();
+    loop {
+        let accounts = service.accounts().unwrap_or_default();
+        let several = accounts.len() > 1;
+        for account in accounts {
+            let notices = match watch.look(service, account.id) {
+                Ok(messages) => {
+                    signed_out.remove(&account.id);
+                    if messages.is_empty() {
+                        continue;
+                    }
+                    let new = NewMail {
+                        account: account.id,
+                        messages: &messages,
+                    };
+                    let _ = app.emit("new-mail", new);
+                    let unread = messages.into_iter().filter(|message| message.unread);
+                    watch::notices(unread.collect())
+                }
+                // Told once, as no mail comes until the user signs in again.
+                Err(Error::SignedOut) if signed_out.insert(account.id) => {
+                    let title = format!("Sign in to {} again", account.email);
+                    vec![(title, Error::SignedOut.to_string(), None)]
+                }
+                // The next look may work.
+                Err(_) => continue,
+            };
+            if !account.notify || !notifications_on(service).unwrap_or(true) {
+                continue;
+            }
+            for (title, text, message) in notices {
+                let email = if several { &*account.email } else { "" };
+                let (app, account) = (app.clone(), account.id);
+                let open = move || {
+                    let message = message.clone();
+                    show_window(&app);
+                    let _ = app.emit("open-mail", OpenMail { account, message });
+                };
+                if let Err(error) = notify::show([&title, &text, email], open) {
+                    eprintln!("could not show a notification: {error}");
+                }
+            }
+        }
+        std::thread::sleep(LOOK);
+    }
+}
+
+fn show_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
 }
 
 /// Nothing in a message may take the window elsewhere.

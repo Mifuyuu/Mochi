@@ -8,7 +8,8 @@ use rusqlite::{Connection, OptionalExtension, Result, Row, TransactionBehavior, 
 use crate::mail::{Account, AccountId, Folder, Message, MessageId};
 
 /// Each entry brings the database one version up. Add to the end; never change one that shipped.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE account (
         -- Never used again after the account is removed: a late answer may still name it.
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -38,7 +39,11 @@ const MIGRATIONS: &[&str] = &["
         name TEXT PRIMARY KEY,
         value TEXT NOT NULL
     ) STRICT;
-"];
+",
+    "
+    ALTER TABLE account ADD COLUMN notify INTEGER NOT NULL DEFAULT 1;
+",
+];
 
 pub struct Store {
     db: Mutex<Connection>,
@@ -68,11 +73,12 @@ impl Store {
 
     pub fn accounts(&self) -> Result<Vec<Account>> {
         let db = self.db();
-        let mut query = db.prepare("SELECT id, email FROM account ORDER BY id")?;
+        let mut query = db.prepare("SELECT id, email, notify FROM account ORDER BY id")?;
         let accounts = query.query_map([], |row| {
             Ok(Account {
                 id: row.get(0)?,
                 email: row.get(1)?,
+                notify: row.get(2)?,
             })
         })?;
         accounts.collect()
@@ -94,6 +100,14 @@ impl Store {
         self.db()
             .query_row(query, [account], |row| row.get(0))
             .optional()
+    }
+
+    pub fn set_notify(&self, account: AccountId, notify: bool) -> Result<()> {
+        self.db().execute(
+            "UPDATE account SET notify = ?2 WHERE id = ?1",
+            params![account, notify],
+        )?;
+        Ok(())
     }
 
     /// Removes the account with all of its mail.
@@ -340,6 +354,23 @@ mod tests {
         );
         assert_eq!(ids(&store, 1, Folder::Inbox), ["x"]);
         assert!(ids(&store, 9, Folder::Inbox).is_empty());
+    }
+
+    #[test]
+    fn an_older_database_keeps_its_accounts_and_notifies() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(MIGRATIONS[0]).unwrap();
+        db.execute_batch(
+            "INSERT INTO account (email) VALUES ('a@x'), ('b@x'); PRAGMA user_version = 1",
+        )
+        .unwrap();
+        let store = Store::new(db).unwrap();
+        store.set_notify(2, false).unwrap();
+        // Signing in again changes nothing.
+        store.add_account("b@x").unwrap();
+        let accounts = store.accounts().unwrap();
+        let notify: Vec<_> = accounts.iter().map(|a| (a.id, a.notify)).collect();
+        assert_eq!(notify, [(1, true), (2, false)]);
     }
 
     #[test]

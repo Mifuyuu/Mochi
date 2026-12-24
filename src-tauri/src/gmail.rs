@@ -169,7 +169,7 @@ impl Gmail {
 
     /// The details of the messages with these ids, several at a time. Leaves out those deleted
     /// in the meantime.
-    fn details(&self, email: &str, ids: &[&str]) -> Result<Vec<Message>, Error> {
+    fn details(&self, email: &str, ids: &[MessageId]) -> Result<Vec<Message>, Error> {
         let next = AtomicUsize::new(0);
         let work = || {
             let mut messages = Vec::new();
@@ -215,12 +215,19 @@ impl Server for Gmail {
             query.append_pair("pageToken", page);
         }
         let list = self.call(email, &format!("messages?{}", query.finish()), None)?;
-        let ids = list["messages"].as_array().into_iter().flatten();
-        let ids: Vec<&str> = ids.filter_map(|m| m["id"].as_str()).collect();
         Ok(Page {
-            messages: self.details(email, &ids)?,
+            messages: self.details(email, &ids(&list))?,
             next: list["nextPageToken"].as_str().map(String::from),
         })
+    }
+
+    fn newest(&self, email: &str) -> Result<Vec<MessageId>, Error> {
+        let path = format!("messages?labelIds=INBOX&maxResults={PAGE_SIZE}");
+        Ok(ids(&self.call(email, &path, None)?))
+    }
+
+    fn messages(&self, email: &str, ids: &[MessageId]) -> Result<Vec<Message>, Error> {
+        self.details(email, ids)
     }
 
     fn body(&self, email: &str, id: &MessageId) -> Result<Body, Error> {
@@ -288,6 +295,13 @@ impl Server for Gmail {
         }
         Ok(())
     }
+}
+
+/// The ids in a list of messages.
+fn ids(list: &Value) -> Vec<MessageId> {
+    let messages = list["messages"].as_array().into_iter().flatten();
+    let ids = messages.filter_map(|message| message["id"].as_str());
+    ids.map(String::from).collect()
 }
 
 fn message(answer: &Value) -> Message {

@@ -272,7 +272,7 @@ Phases A to D are complete on Windows 11, first with CPUI and since 2026-12-24 w
 Working on it:
 - Run with `npx tauri dev`. Build with `npx tauri build --no-bundle`, which writes `src-tauri/target/release/mochi.exe`. A running `mochi.exe` must be closed first.
 - `npm run dev -- --mode mock` shows the interface with made-up mail at http://localhost:1420, in any browser. `#welcome` shows it without an account and `#read` with everything read.
-- Test with `npm test` (18 tests) and, in `src-tauri`, `cargo test` (24 tests). All pass; `cargo fmt --check`, `cargo clippy` and `tsc` are clean.
+- Test with `npm test` (20 tests) and, in `src-tauri`, `cargo test` (27 tests, and one that shows a real notification: `cargo test -- --ignored`). All pass; `cargo fmt --check`, `cargo clippy` and `tsc` are clean.
 - The CPUI version is in `backup/cpui-2026-12-24`, with its program.
 
 Rust, in `src-tauri/src`:
@@ -281,6 +281,8 @@ Rust, in `src-tauri/src`:
 - The OAuth client file is read from `oauth-client.json` in the app data folder. Never put it in the repository.
 - Refresh tokens are in Windows Credential Manager or the macOS keychain (`credentials.rs`), access tokens in memory only. Removing an account deletes both and its saved mail, then asks Google to revoke the token.
 - Gmail, in `gmail.rs`: 50 messages a page, 8 requests at a time. Busy answers are retried 3 times with growing waits. Bodies load when a message is opened, which also marks it read in Gmail.
+- New mail, in `watch.rs`: while Mochi is open, it asks for the ids in each inbox every minute (5 units), and for details only of ids it does not know. New messages go to the window, which puts them on top of the list. The first look after the start notifies of nothing.
+- Notifications, in `notify.rs`: one for each unread new message, or one for all if there are more than 3. Selecting one opens the message. They are on unless turned off in Settings, for all accounts or for one. An account that Google signed out is told about once. Windows takes the name and icon from `HKCU\Software\Classes\AppUserModelId\mail.mochi.desktop`, which Mochi writes at each start.
 - Bodies, in `email.rs`: finds the HTML, or the plain text if there is none, and the pictures that came with the message.
 - Storage, in `storage.rs`: accounts, message details, folders and settings in SQLite, keyed by account. Bodies are not stored, and only the first page of each folder is. To change the schema, add a migration at the end of `MIGRATIONS`; never change an old one.
 - App data is in `%LOCALAPPDATA%\Mochi Mail`, or `~/Library/Application Support/Mochi Mail` on macOS. The WebView keeps its own files in a folder called `mail.mochi.desktop`.
@@ -290,6 +292,7 @@ Interface, in `src`:
 - The title bar and window buttons are drawn by the app. Minimize, maximize, restore and close are used through Tauri.
 - Saved messages show while a folder loads. If loading fails, the error shows instead, as offline use is not a goal. The next page loads when the end of the list comes into view.
 - On Windows, WebView2 draws shapes without the graphics card (`BROWSER` in `main.rs`), as their edges were jagged on screens at 100 %.
+- Settings, in `settings.tsx`: notifications, and signing out of an account, which also deletes what was saved of it.
 - Mochi, in `mochi.tsx`: its eyes follow the pointer, it squishes when clicked, and it sleeps when the loaded inbox is read. It is only where no message is open, rests when nothing happens, respects the system setting for less motion, and can be hidden.
 - Logo: `assets/logo.svg` (one color) and `assets/icon.svg` (tile). `mochi.tsx` draws the same shape. After a change, run `npx tauri icon assets/icon.svg -o src-tauri/icons`, then `python assets/icon.py`, which draws the Windows icon at each size.
 - The “Sign in with Google” button follows Google's branding rules: `assets/google.png` is its official logo, only made smaller. Do not recolor it.
@@ -316,7 +319,10 @@ Known limitations:
 - When the Worker fails, pictures are missing without a message.
 - Not tested on macOS, or with a screen reader. On macOS the window buttons are also on the right, unlike other apps there.
 - Not checked by hand: dragging the title bar, resizing by the edges, and Snap Layouts, which may not show over the maximize button.
-- No settings, search, sending, starring, archiving, or automatic refresh yet: press Refresh to get new mail.
+- No search, sending, starring or archiving yet.
+- Only new mail comes by itself. What changes elsewhere, such as mail read on a phone, shows after pressing Refresh.
+- No new mail or notifications while Mochi is closed: it does not stay in the background. Selecting a notification after that does nothing.
+- On a Mac, notifications are written but not tried, and selecting one does nothing.
 - Attached files other than pictures are not listed, and nothing can be saved.
 - HTML messages are always on white, also in the dark theme. Background pictures from the web are never shown.
 - Not claimed to match Gmail: newsletters are only checked with made-up samples.

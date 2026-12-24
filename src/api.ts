@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type Account = { id: number; email: string };
+export type Account = { id: number; email: string; /** Whether new mail may show a notification. */ notify: boolean };
 export type Folder = "inbox" | "starred" | "sent";
 export type Message = {
   id: string;
@@ -17,6 +17,10 @@ export type Page = { messages: Message[]; next: string | null };
 export type Picture = { cid: string; name: string; part: string | null; data: string | null };
 /** Comes from anyone: never put `text` in the page before `safeHtml`. */
 export type Body = { html: boolean; text: string; pictures: Picture[] };
+/** Sent when mail arrives. */
+export type NewMail = { account: number; messages: Message[] };
+/** Sent when a notification is selected, which may be about several messages. */
+export type OpenMail = { account: number; message: Message | null };
 /** What every command fails with. */
 export type Problem = { signedOut: boolean; message: string };
 
@@ -34,4 +38,8 @@ export const signIn = (email: string | null) => invoke<number>("sign_in", { emai
 export const cancelSignIn = () => invoke("cancel_sign_in");
 export const remove = (account: number) => invoke("remove", { account });
 export const openLink = (address: string) => invoke("open_link", { address });
+export const notifications = () => invoke<boolean>("notifications");
+export const setNotifications = (on: boolean) => invoke("set_notifications", { on });
+export const setAccountNotify = (account: number, notify: boolean) =>
+  invoke("set_account_notify", { account, notify });
 export const setTheme = (dark: boolean) => invoke("set_theme", { dark });

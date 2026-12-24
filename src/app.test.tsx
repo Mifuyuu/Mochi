@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { emit } from "@tauri-apps/api/event";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -140,15 +141,57 @@ test("an account that is signed out can sign in again", async () => {
   await message(/Three new mochi/);
 });
 
-test("an account is removed only after a question", async () => {
+test("an account is signed out only after a question", async () => {
   const { calls, user } = open();
-  await user.click(await button("Remove account"));
+  await user.click(await button("Settings"));
+  await user.click(await button("Sign out of me@example.com"));
   const dialog = await screen.findByRole("alertdialog", { name: /me@example.com/ });
   expect(calls("remove")).toEqual([]);
-  await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+  await user.click(within(dialog).getByRole("button", { name: "Sign out" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "me@example.com" })).toBeNull());
   expect(calls("remove")).toEqual([{ account: 1 }]);
   await waitFor(() => expect(calls("page").at(-1)).toMatchObject({ account: 2 }));
+});
+
+test("notifications are chosen for all accounts and for each", async () => {
+  const { mock, calls, user } = open();
+  await user.click(await button("Settings"));
+  const toggle = (name: string) => screen.findByRole("switch", { name });
+  await user.click(await toggle("Notify about work@example.com"));
+  await waitFor(() => expect(mock.accounts.map(({ notify }) => notify)).toEqual([true, false]));
+  expect((await toggle("Notify about work@example.com")).getAttribute("aria-checked")).toBe("false");
+
+  // One that cannot be saved goes back.
+  mock.failing.set_notifications = { signedOut: false, message: "Disk full" };
+  await user.click(await toggle("Notify about new mail"));
+  await screen.findByText("Disk full");
+  await waitFor(async () => expect((await toggle("Notify about new mail")).getAttribute("aria-checked")).toBe("true"));
+  delete mock.failing.set_notifications;
+  await user.click(await toggle("Notify about new mail"));
+  await waitFor(() => expect(mock.notifications).toBe(false));
+  // The choice for each account is kept, but has no effect now.
+  expect((await toggle("Notify about me@example.com")).hasAttribute("disabled")).toBe(true);
+  expect(calls("set_account_notify")).toEqual([{ account: 2, notify: false }]);
+  await user.click(await button(/^Inbox/));
+  await message(/Three new mochi/);
+});
+
+test("new mail joins the list, and its notification opens it", async () => {
+  const { mock, calls, user } = open();
+  mock.mail.inbox.forEach((message) => (message.unread = false));
+  await button("Mochi, asleep");
+  const fresh = { ...mock.mail.inbox[0]!, id: "fresh", subject: "Just now", unread: true };
+  await act(() => emit("new-mail", { account: 1, messages: [fresh] }));
+  await message(/Just now/);
+  expect(screen.getAllByRole("option")[0]!.textContent).toContain("Just now");
+  // It wakes up.
+  await button("Mochi");
+  expect(calls("page")).toHaveLength(1);
+
+  await user.click(await button("Settings"));
+  await act(() => emit("open-mail", { account: 2, message: fresh }));
+  await screen.findByRole("heading", { name: "Just now" });
+  expect(calls("body")).toEqual([{ account: 2, id: "fresh" }]);
 });
 
 test("Mochi sleeps when all is read, wakes when poked, and can be hidden", async () => {

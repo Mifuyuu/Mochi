@@ -9,6 +9,7 @@ export type Mock = {
   mail: Record<Folder, Message[]>;
   bodies: Record<string, Body>;
   pageSize: number;
+  notifications: boolean;
   /** Commands that fail, and with what, at once or later. */
   failing: Record<string, Problem | Promise<Problem>>;
   /** Every command with its arguments, in order. */
@@ -26,8 +27,8 @@ export function start(changes: Partial<Mock> = {}): Mock {
   );
   const mock: Mock = {
     accounts: [
-      { id: 1, email: "me@example.com" },
-      { id: 2, email: "work@example.com" },
+      { id: 1, email: "me@example.com", notify: true },
+      { id: 2, email: "work@example.com", notify: true },
     ],
     mail: {
       inbox: [
@@ -58,6 +59,7 @@ export function start(changes: Partial<Mock> = {}): Mock {
       },
     },
     pageSize: 50,
+    notifications: true,
     failing: {},
     calls: [],
     ...changes,
@@ -73,11 +75,18 @@ export function start(changes: Partial<Mock> = {}): Mock {
     },
     body: ({ id }) => mock.bodies[id] ?? { html: false, text: "Nothing new here.", pictures: [] },
     sign_in: () => {
-      mock.accounts = [...mock.accounts, { id: 9, email: "new@example.com" }];
+      mock.accounts = [...mock.accounts, { id: 9, email: "new@example.com", notify: true }];
       return 9;
     },
     remove: ({ account }) => {
       mock.accounts = mock.accounts.filter(({ id }) => id !== account);
+    },
+    notifications: () => mock.notifications,
+    set_notifications: ({ on }) => {
+      mock.notifications = on;
+    },
+    set_account_notify: ({ account, notify }) => {
+      mock.accounts = mock.accounts.map((one) => (one.id === account ? { ...one, notify } : one));
     },
     "plugin:window|is_maximized": () => false,
   };

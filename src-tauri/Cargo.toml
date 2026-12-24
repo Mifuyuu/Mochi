@@ -20,6 +20,13 @@ encoding_rs = "0.8"
 keyring = "4.2"
 url = "2.5"
 
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.9"
+windows-registry = "0.6"
+
+[target.'cfg(not(windows))'.dependencies]
+notify-rust = "4.19"
+
 [profile.release]
 lto = true
 codegen-units = 1

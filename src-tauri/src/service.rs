@@ -13,6 +13,10 @@ use crate::storage::Store;
 pub trait Server: Send + Sync {
     /// The newest messages of a folder, or those of `page`, the `next` of the page before.
     fn page(&self, email: &str, folder: Folder, page: Option<&str>) -> Result<Page, Error>;
+    /// The ids of the newest messages in the inbox. Costs little, so it can be asked often.
+    fn newest(&self, email: &str) -> Result<Vec<MessageId>, Error>;
+    /// The messages with these ids, newest first, without those deleted in the meantime.
+    fn messages(&self, email: &str, ids: &[MessageId]) -> Result<Vec<Message>, Error>;
     fn body(&self, email: &str, id: &MessageId) -> Result<Body, Error>;
     fn attachment(&self, email: &str, id: &MessageId, part: &str) -> Result<Vec<u8>, Error>;
     fn mark_read(&self, email: &str, id: &MessageId) -> Result<(), Error>;
@@ -88,6 +92,18 @@ impl Service {
         Ok(page)
     }
 
+    pub fn newest(&self, account: AccountId) -> Result<Vec<MessageId>, Error> {
+        self.server.newest(&self.email(account)?)
+    }
+
+    pub fn messages(&self, account: AccountId, ids: &[MessageId]) -> Result<Vec<Message>, Error> {
+        self.server.messages(&self.email(account)?, ids)
+    }
+
+    pub fn set_notify(&self, account: AccountId, notify: bool) -> Result<(), Error> {
+        self.store.set_notify(account, notify).map_err(storage)
+    }
+
     pub fn body(&self, account: AccountId, id: &MessageId) -> Result<Body, Error> {
         self.server.body(&self.email(account)?, id)
     }
@@ -158,6 +174,14 @@ mod tests {
                 messages,
                 next: None,
             })
+        }
+
+        fn newest(&self, _: &str) -> Result<Vec<MessageId>, Error> {
+            unreachable!()
+        }
+
+        fn messages(&self, _: &str, _: &[MessageId]) -> Result<Vec<Message>, Error> {
+            unreachable!()
         }
 
         fn body(&self, _: &str, _: &MessageId) -> Result<Body, Error> {

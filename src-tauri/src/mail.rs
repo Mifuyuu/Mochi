@@ -11,6 +11,8 @@ pub type MessageId = String;
 pub struct Account {
     pub id: AccountId,
     pub email: String,
+    /// Whether new mail may show a notification.
+    pub notify: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
@@ -33,7 +35,7 @@ impl Folder {
 }
 
 /// What the message list shows. The body is fetched only when the message is opened.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Message {
     pub id: MessageId,
     /// As in the message, such as `Mali <mali@example.com>`.
