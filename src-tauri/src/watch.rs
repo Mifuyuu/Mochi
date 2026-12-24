@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use crate::mail::{AccountId, Error, Message, MessageId};
 use crate::service::Service;
 
-/// What was in the inbox of each account the last time.
+/// What was seen in the inbox of each account.
 #[derive(Default)]
 pub struct Watch(HashMap<AccountId, Seen>);
 
@@ -33,7 +33,8 @@ impl Watch {
         if let Some(message) = messages.first() {
             seen.newest = message.received;
         }
-        seen.ids = ids.into_iter().collect();
+        // Kept when they leave the inbox, as the user can bring them back.
+        seen.ids.extend(ids);
         Ok(messages)
     }
 }
@@ -70,7 +71,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use crate::mail::{Body, Folder, Page};
+    use crate::mail::{Body, Change, Folder, Page};
     use crate::service::Server;
     use crate::storage::Store;
 
@@ -89,6 +90,9 @@ mod tests {
             preview: String::new(),
             received,
             unread: true,
+            starred: false,
+            inbox: true,
+            trashed: false,
         }
     }
 
@@ -120,7 +124,7 @@ mod tests {
             unreachable!()
         }
 
-        fn mark_read(&self, _: &str, _: &MessageId) -> Result<(), Error> {
+        fn change(&self, _: &str, _: &MessageId, _: Change) -> Result<(), Error> {
             unreachable!()
         }
 
@@ -156,6 +160,9 @@ mod tests {
         // One was archived, and an old one was moved back.
         assert!(look(&[("d", 40), ("b", 20), ("old", 5)]).is_empty());
         assert_eq!(look(&[("e", 50), ("d", 40)]), ["e"]);
+        // The newest one is archived and brought back.
+        assert!(look(&[("d", 40)]).is_empty());
+        assert!(look(&[("e", 50), ("d", 40)]).is_empty());
         // Messages that are known already are not asked for again.
         assert_eq!(inbox.0.lock().unwrap().1, 5);
     }

@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gmail::Gmail;
-use mail::{Account, AccountId, Body, Error, Folder, Message, MessageId, Page};
+use mail::{Account, AccountId, Body, Change, Error, Folder, Message, MessageId, Page};
 use serde::Serialize;
 use service::Service;
 use storage::Store;
@@ -101,8 +101,13 @@ async fn body(app: Shared<'_>, account: AccountId, id: MessageId) -> Result<Body
 }
 
 #[tauri::command]
-async fn mark_read(app: Shared<'_>, account: AccountId, id: MessageId) -> Result<(), Error> {
-    blocking(app, move |_, service| service.mark_read(account, &id)).await
+async fn change(
+    app: Shared<'_>,
+    account: AccountId,
+    id: MessageId,
+    change: Change,
+) -> Result<(), Error> {
+    blocking(app, move |_, service| service.change(account, &id, change)).await
 }
 
 #[tauri::command]
@@ -232,7 +237,7 @@ fn main() {
             saved,
             page,
             body,
-            mark_read,
+            change,
             attachment,
             web_picture,
             sign_in,

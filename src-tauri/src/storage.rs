@@ -5,7 +5,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use rusqlite::{Connection, OptionalExtension, Result, Row, TransactionBehavior, params};
 
-use crate::mail::{Account, AccountId, Folder, Message, MessageId};
+use crate::mail::{Account, AccountId, Change, Folder, Message, MessageId};
 
 /// Each entry brings the database one version up. Add to the end; never change one that shipped.
 const MIGRATIONS: &[&str] = &[
@@ -42,6 +42,16 @@ const MIGRATIONS: &[&str] = &[
 ",
     "
     ALTER TABLE account ADD COLUMN notify INTEGER NOT NULL DEFAULT 1;
+",
+    "
+    ALTER TABLE message ADD COLUMN starred INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE message ADD COLUMN inbox INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE message ADD COLUMN trashed INTEGER NOT NULL DEFAULT 0;
+    UPDATE message SET
+        starred = EXISTS (SELECT 1 FROM message_folder f
+            WHERE f.account = message.account AND f.message = message.id AND f.folder = 'STARRED'),
+        inbox = EXISTS (SELECT 1 FROM message_folder f
+            WHERE f.account = message.account AND f.message = message.id AND f.folder = 'INBOX');
 ",
 ];
 
@@ -121,13 +131,16 @@ impl Store {
     pub fn messages(&self, account: AccountId, folder: Folder) -> Result<Vec<Message>> {
         let db = self.db();
         let mut query = db.prepare(
-            "SELECT m.id, m.sender, m.recipients, m.subject, m.preview, m.received, m.unread
+            "SELECT m.id, m.sender, m.recipients, m.subject, m.preview, m.received, m.unread,
+                 m.starred, m.inbox, m.trashed
              FROM message_folder f JOIN message m ON m.account = f.account AND m.id = f.message
              WHERE f.account = ?1 AND f.folder = ?2
              ORDER BY m.received DESC, m.id DESC",
         )?;
         let messages = query.query_map(params![account, folder.label()], message)?;
-        messages.collect()
+        // Those moved elsewhere since the folder was saved are still linked to it.
+        let here = |message: &Result<Message>| message.as_ref().map_or(true, |m| m.is_in(folder));
+        messages.filter(here).collect()
     }
 
     /// Makes `messages` the whole content of a folder. All of it is saved, or none.
@@ -145,13 +158,15 @@ impl Store {
         )?;
         {
             let mut upsert = save.prepare(
-                "INSERT INTO message (account, id, sender, recipients, subject, preview, received, unread)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                "INSERT INTO message (account, id, sender, recipients, subject, preview, received,
+                     unread, starred, inbox, trashed)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
                  ON CONFLICT (account, id) DO UPDATE SET
                      sender = excluded.sender, recipients = excluded.recipients,
                      subject = excluded.subject,
                      preview = excluded.preview, received = excluded.received,
-                     unread = excluded.unread",
+                     unread = excluded.unread, starred = excluded.starred,
+                     inbox = excluded.inbox, trashed = excluded.trashed",
             )?;
             let mut link = save.prepare(
                 "INSERT OR IGNORE INTO message_folder (account, folder, message)
@@ -159,7 +174,8 @@ impl Store {
             )?;
             for m in messages {
                 upsert.execute(params![
-                    account, m.id, m.from, m.to, m.subject, m.preview, m.received, m.unread
+                    account, m.id, m.from, m.to, m.subject, m.preview, m.received, m.unread,
+                    m.starred, m.inbox, m.trashed
                 ])?;
                 link.execute(params![account, folder.label(), m.id])?;
             }
@@ -174,10 +190,19 @@ impl Store {
         save.commit()
     }
 
-    pub fn mark_read(&self, account: AccountId, id: &MessageId) -> Result<()> {
+    pub fn change(&self, account: AccountId, id: &MessageId, change: Change) -> Result<()> {
         self.db().execute(
-            "UPDATE message SET unread = 0 WHERE account = ?1 AND id = ?2",
-            params![account, id],
+            "UPDATE message SET unread = coalesce(?3, unread), starred = coalesce(?4, starred),
+                 inbox = coalesce(?5, inbox), trashed = coalesce(?6, trashed)
+             WHERE account = ?1 AND id = ?2",
+            params![
+                account,
+                id,
+                change.unread,
+                change.starred,
+                change.inbox,
+                change.trashed
+            ],
         )?;
         Ok(())
     }
@@ -208,6 +233,9 @@ fn message(row: &Row<'_>) -> Result<Message> {
         preview: row.get(4)?,
         received: row.get(5)?,
         unread: row.get(6)?,
+        starred: row.get(7)?,
+        inbox: row.get(8)?,
+        trashed: row.get(9)?,
     })
 }
 
@@ -248,6 +276,13 @@ mod tests {
         store
     }
 
+    const READ: Change = Change {
+        unread: Some(false),
+        starred: None,
+        inbox: None,
+        trashed: None,
+    };
+
     fn mail(id: &str, received: i64) -> Message {
         Message {
             id: id.into(),
@@ -257,6 +292,9 @@ mod tests {
             preview: String::new(),
             received,
             unread: true,
+            starred: true,
+            inbox: true,
+            trashed: false,
         }
     }
 
@@ -276,7 +314,7 @@ mod tests {
             ..mail("x", 1)
         };
         store.save_messages(2, Folder::Inbox, &[theirs]).unwrap();
-        store.mark_read(1, &"x".into()).unwrap();
+        store.change(1, &"x".into(), READ).unwrap();
 
         let (ours, theirs) = (
             store.messages(1, Folder::Inbox).unwrap(),
@@ -325,7 +363,7 @@ mod tests {
         assert_eq!(ids(&store, 1, Folder::Inbox), ["new", "mid", "old"]);
 
         // The server decides what is read, as it may be marked unread elsewhere.
-        store.mark_read(1, &"new".into()).unwrap();
+        store.change(1, &"new".into(), READ).unwrap();
         store
             .save_messages(1, Folder::Inbox, &[mail("new", 3)])
             .unwrap();
@@ -338,6 +376,31 @@ mod tests {
         let query = "SELECT count(*) FROM message";
         let left: u32 = store.db().query_row(query, [], |row| row.get(0)).unwrap();
         assert_eq!(left, 2);
+    }
+
+    #[test]
+    fn a_message_leaves_its_folders_and_can_come_back() {
+        let store = store();
+        for folder in [Folder::Inbox, Folder::Starred] {
+            store.save_messages(1, folder, &[mail("x", 1)]).unwrap();
+        }
+        let after = |change| {
+            store.change(1, &"x".into(), change).unwrap();
+            [Folder::Inbox, Folder::Starred].map(|folder| ids(&store, 1, folder).len())
+        };
+        let inbox = |inbox| Change {
+            inbox: Some(inbox),
+            ..Default::default()
+        };
+        let trashed = |trashed| Change {
+            trashed: Some(trashed),
+            ..Default::default()
+        };
+        assert_eq!(after(inbox(false)), [0, 1]);
+        assert_eq!(after(trashed(true)), [0, 0]);
+        assert_eq!(after(trashed(false)), [0, 1]);
+        assert_eq!(after(inbox(true)), [1, 1]);
+        assert!(store.messages(1, Folder::Inbox).unwrap()[0].unread);
     }
 
     #[test]
@@ -361,7 +424,10 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(MIGRATIONS[0]).unwrap();
         db.execute_batch(
-            "INSERT INTO account (email) VALUES ('a@x'), ('b@x'); PRAGMA user_version = 1",
+            "INSERT INTO account (email) VALUES ('a@x'), ('b@x');
+             INSERT INTO message VALUES (1, 'm', '', '', '', '', 1, 0);
+             INSERT INTO message_folder VALUES (1, 'INBOX', 'm');
+             PRAGMA user_version = 1",
         )
         .unwrap();
         let store = Store::new(db).unwrap();
@@ -371,6 +437,8 @@ mod tests {
         let accounts = store.accounts().unwrap();
         let notify: Vec<_> = accounts.iter().map(|a| (a.id, a.notify)).collect();
         assert_eq!(notify, [(1, true), (2, false)]);
+        let inbox = store.messages(1, Folder::Inbox).unwrap();
+        assert_eq!((inbox.len(), inbox[0].starred), (1, false));
     }
 
     #[test]

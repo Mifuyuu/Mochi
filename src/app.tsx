@@ -16,7 +16,7 @@ import { MessageList } from "./message-list";
 import { Mochi } from "./mochi";
 import { Reader } from "./reader";
 import { Settings } from "./settings";
-import { Sidebar } from "./sidebar";
+import { FOLDERS, Sidebar } from "./sidebar";
 import { Failed, Waiting } from "./states";
 import { TitleBar } from "./title-bar";
 
@@ -132,7 +132,7 @@ function Mail(props: {
   const place = `${account} ${folder}`;
   const [settings, setSettings] = useState(false);
   // Going to another folder or account closes the message.
-  const open = opened?.place === place ? opened.message : null;
+  const open = opened?.place === place && isIn(folder, opened.message) ? opened.message : null;
   const key = ["list", account, folder];
   const list = useInfiniteQuery<api.Page, api.Problem, Pages, unknown[], string | null>({
     queryKey: key,
@@ -146,7 +146,8 @@ function Mail(props: {
     enabled: list.isPending,
   });
   const pages = list.data?.pages;
-  const messages = pages ? distinct(pages) : saved.data?.length ? saved.data : undefined;
+  const kept = saved.data?.filter((message) => isIn(folder, message));
+  const messages = pages ? shown(pages, folder) : kept?.length ? kept : undefined;
 
   const { onAccount } = props;
   useEffect(() => {
@@ -169,17 +170,40 @@ function Mail(props: {
     client.setQueryData<Pages>(key, (data) => data && firstPage(data));
     void list.refetch();
   };
+  const show = ({ account, message, change }: Changing) => {
+    for (const folder of Object.keys(FOLDERS) as api.Folder[]) {
+      client.setQueryData<Pages>(["list", account, folder], (data) => data && changed(data, folder, message, change));
+    }
+    const patch = (one: api.Message) => (one.id === message.id ? { ...one, ...change } : one);
+    client.setQueriesData<api.Message[]>({ queryKey: ["saved", account] }, (messages) => messages?.map(patch));
+    setOpened((opened) => opened && { ...opened, message: patch(opened.message) });
+  };
+  const changing = useMutation<unknown, api.Problem, Changing>({
+    // One after the other, so that Gmail ends up with the last one.
+    scope: { id: "change" },
+    mutationFn: ({ account, message, change }) => api.change(account, message.id, change),
+    onMutate: show,
+    onSuccess: (_, made) => {
+      const { trashed, inbox } = made.change;
+      if (!trashed && inbox !== false) return;
+      toast(trashed ? "Moved to Trash" : "Archived", {
+        duration: 8000,
+        action: { label: "Undo", onClick: () => changing.mutate(undone(made)) },
+      });
+    },
+    onError: (problem, made) => {
+      // The message is unread again the next time the folder is loaded.
+      if (made.change.unread === false) return;
+      show(undone(made));
+      toast.error(problem.message);
+    },
+  });
   const read = (message: api.Message) => {
-    if (!message.unread) return;
-    client.setQueriesData<Pages>({ queryKey: ["list", account] }, (data) => {
-      return data && markRead(data, message.id);
-    });
-    // If this fails, the message is unread again the next time the folder is loaded.
-    api.markRead(account, message.id).catch(() => {});
+    if (message.unread) changing.mutate({ account, message, change: { unread: false } });
   };
   const unread = (of: api.Folder) => {
     const pages = client.getQueryData<Pages>(["list", account, of])?.pages;
-    const messages = pages ? distinct(pages) : of === folder ? (saved.data ?? []) : [];
+    const messages = pages ? shown(pages, of) : of === folder ? (kept ?? []) : [];
     const count = messages.filter((message) => message.unread).length;
     // There may be more in the pages that are not loaded.
     return count > 0 ? `${count}${pages?.at(-1)?.next ? "+" : ""}` : null;
@@ -234,6 +258,11 @@ function Mail(props: {
                 account={account}
                 message={open}
                 onRead={read}
+                onChange={(change) => {
+                  changing.mutate({ account, message: open, change });
+                  // Showing it would mark it read again.
+                  if (change.unread) setOpened(null);
+                }}
                 onSignIn={again}
               />
             ) : (
@@ -254,10 +283,43 @@ function Mail(props: {
   );
 }
 
+type Changing = { account: number; message: api.Message; change: api.Change };
+
+/** The change that takes back another one. */
+const undone = ({ account, message, change }: Changing): Changing => {
+  const { unread, starred, inbox, trashed } = message;
+  const before = { unread, starred, inbox, trashed };
+  const keys = Object.keys(change) as (keyof api.Change)[];
+  return {
+    account,
+    message: { ...message, ...change },
+    change: Object.fromEntries(keys.map((key) => [key, before[key]])),
+  };
+};
+
+/** One that lost its star stays in Starred until a refresh, so that it can get it back. */
+const isIn = (folder: api.Folder, message: api.Message) =>
+  !message.trashed && (folder !== "inbox" || message.inbox);
+
 /** New mail moves messages from one page to the next, so one can be in two. */
-function distinct(pages: api.Page[]): api.Message[] {
+function shown(pages: api.Page[], folder: api.Folder): api.Message[] {
   const all = pages.flatMap((page) => page.messages);
-  return [...new Map(all.map((message) => [message.id, message])).values()];
+  const distinct = [...new Map(all.map((message) => [message.id, message])).values()];
+  return distinct.filter((message) => isIn(folder, message)).sort((a, b) => b.received - a.received);
+}
+
+/** Changes a message in a folder, or adds it if the change brings it there. */
+function changed(data: Pages, folder: api.Folder, message: api.Message, change: api.Change): Pages {
+  if (!data.pages.some((page) => page.messages.some(({ id }) => id === message.id))) {
+    return folder !== "sent" && change[folder] ? added(data, [{ ...message, ...change }]) : data;
+  }
+  return {
+    ...data,
+    pages: data.pages.map((page) => ({
+      ...page,
+      messages: page.messages.map((one) => (one.id === message.id ? { ...one, ...change } : one)),
+    })),
+  };
 }
 
 const added = (data: Pages, messages: api.Message[]): Pages => ({
@@ -268,14 +330,6 @@ const added = (data: Pages, messages: api.Message[]): Pages => ({
 const firstPage = (data: Pages): Pages => ({
   pages: data.pages.slice(0, 1),
   pageParams: data.pageParams.slice(0, 1),
-});
-
-const markRead = (data: Pages, id: string): Pages => ({
-  ...data,
-  pages: data.pages.map((page) => ({
-    ...page,
-    messages: page.messages.map((m) => (m.id === id ? { ...m, unread: false } : m)),
-  })),
 });
 
 function Words({ title, children }: { title: string; children?: string }) {

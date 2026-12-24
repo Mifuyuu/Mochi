@@ -20,8 +20,8 @@ const HOUR = 3600;
 
 export function start(changes: Partial<Mock> = {}): Mock {
   const now = Math.floor(Date.now() / 1000);
-  const message = (id: string, from: string, subject: string, preview: string, age: number, unread = false) =>
-    ({ id, from, to: "me@example.com", subject, preview, received: now - age * HOUR, unread });
+  const message = (id: string, from: string, subject: string, preview: string, age: number, unread = false, starred = false) =>
+    ({ id, from, to: "me@example.com", subject, preview, received: now - age * HOUR, unread, starred, inbox: true, trashed: false });
   const older = Array.from({ length: 70 }, (_, i) =>
     message(`old${i}`, `Sender ${i + 1} <s${i}@example.com>`, `Older message ${i + 1}`, "Nothing new here.", 80 + i * 20),
   );
@@ -34,10 +34,10 @@ export function start(changes: Partial<Mock> = {}): Mock {
       inbox: [
         message("trip", "Mali Suwan <mali@example.com>", "ไปเชียงใหม่กันไหม", "จองที่พักไว้ให้แล้ว ดูรายละเอียดได้ที่", 0.2, true),
         message("news", "The Bakery <news@bakery.example>", "Three new mochi for winter", "Strawberry, black sesame and yuzu", 2, true),
-        message("bill", "Power Company <bill@power.example>", "Your bill for December", "The amount is 812.50 baht", 30),
+        message("bill", "Power Company <bill@power.example>", "Your bill for December", "The amount is 812.50 baht", 30, false, true),
         ...older,
       ],
-      starred: [message("bill", "Power Company <bill@power.example>", "Your bill for December", "The amount is 812.50 baht", 30)],
+      starred: [message("bill", "Power Company <bill@power.example>", "Your bill for December", "The amount is 812.50 baht", 30, false, true)],
       sent: [],
     },
     bodies: {
@@ -70,10 +70,15 @@ export function start(changes: Partial<Mock> = {}): Mock {
     page: ({ folder, next }: { folder: Folder; next: string | null }): Page => {
       const from = Number(next ?? 0);
       const to = from + mock.pageSize;
-      const all = mock.mail[folder];
+      const all = mock.mail[folder].filter((m) => !m.trashed && (folder === "sent" || m[folder]));
       return { messages: all.slice(from, to), next: to < all.length ? String(to) : null };
     },
     body: ({ id }) => mock.bodies[id] ?? { html: false, text: "Nothing new here.", pictures: [] },
+    change: ({ id, change }) => {
+      for (const messages of Object.values(mock.mail)) {
+        for (const message of messages) if (message.id === id) Object.assign(message, change);
+      }
+    },
     sign_in: () => {
       mock.accounts = [...mock.accounts, { id: 9, email: "new@example.com", notify: true }];
       return 9;

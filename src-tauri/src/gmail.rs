@@ -15,7 +15,7 @@ use crate::auth::{self, Client};
 #[cfg(not(test))]
 use crate::credentials;
 use crate::email;
-use crate::mail::{Body, Error, Folder, Message, MessageId, Page};
+use crate::mail::{Body, Change, Error, Folder, Message, MessageId, Page};
 use crate::service::Server;
 #[cfg(test)]
 use tests::credentials;
@@ -243,8 +243,18 @@ impl Server for Gmail {
         email::bytes(answer["data"].as_str().unwrap_or_default())
     }
 
-    fn mark_read(&self, email: &str, id: &MessageId) -> Result<(), Error> {
-        let change = json!({"removeLabelIds": ["UNREAD"]});
+    fn change(&self, email: &str, id: &MessageId, change: Change) -> Result<(), Error> {
+        let labels = [
+            ("UNREAD", change.unread),
+            ("STARRED", change.starred),
+            ("INBOX", change.inbox),
+            ("TRASH", change.trashed),
+        ];
+        let set_to = |value| {
+            let labels = labels.iter().filter(move |(_, to)| *to == Some(value));
+            labels.map(|(label, _)| *label).collect::<Vec<_>>()
+        };
+        let change = json!({"addLabelIds": set_to(true), "removeLabelIds": set_to(false)});
         self.call(email, &format!("messages/{id}/modify"), Some(&change))?;
         Ok(())
     }
@@ -308,6 +318,7 @@ fn message(answer: &Value) -> Message {
     let header = |name| email::header(&answer["payload"], name).to_string();
     let subject = header("Subject");
     let labels = answer["labelIds"].as_array();
+    let has = |label| labels.is_some_and(|labels| labels.iter().any(|l| l == label));
     let received = answer["internalDate"].as_str().unwrap_or_default();
     Message {
         id: answer["id"].as_str().unwrap_or_default().into(),
@@ -320,7 +331,10 @@ fn message(answer: &Value) -> Message {
         },
         preview: unescape(answer["snippet"].as_str().unwrap_or_default()),
         received: received.parse::<i64>().unwrap_or_default() / 1000,
-        unread: labels.is_some_and(|labels| labels.iter().any(|l| l == "UNREAD")),
+        unread: has("UNREAD"),
+        starred: has("STARRED"),
+        inbox: has("INBOX"),
+        trashed: has("TRASH"),
     }
 }
 

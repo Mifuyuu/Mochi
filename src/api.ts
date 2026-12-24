@@ -12,7 +12,12 @@ export type Message = {
   /** Seconds since 1970. */
   received: number;
   unread: boolean;
+  starred: boolean;
+  inbox: boolean;
+  trashed: boolean;
 };
+/** What the user changed about a message. The rest stays as it is. */
+export type Change = Partial<Pick<Message, "unread" | "starred" | "inbox" | "trashed">>;
 export type Page = { messages: Message[]; next: string | null };
 export type Picture = { cid: string; name: string; part: string | null; data: string | null };
 /** Comes from anyone: never put `text` in the page before `safeHtml`. */
@@ -30,7 +35,8 @@ export const saved = (account: number, folder: Folder) =>
 export const page = (account: number, folder: Folder, next: string | null) =>
   invoke<Page>("page", { account, folder, next });
 export const body = (account: number, id: string) => invoke<Body>("body", { account, id });
-export const markRead = (account: number, id: string) => invoke("mark_read", { account, id });
+export const change = (account: number, id: string, change: Change) =>
+  invoke("change", { account, id, change });
 export const attachment = (account: number, id: string, part: string) =>
   invoke<ArrayBuffer>("attachment", { account, id, part });
 export const webPicture = (address: string) => invoke<ArrayBuffer>("web_picture", { address });

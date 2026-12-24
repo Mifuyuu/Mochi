@@ -1,12 +1,11 @@
 //! Mail from the server, with what is known of it saved on this computer. Everything here blocks:
 //! call it from a background thread.
 
-use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use crate::mail::{Account, AccountId, Body, Error, Folder, Message, MessageId, Page};
+use crate::mail::{Account, AccountId, Body, Change, Error, Folder, Message, MessageId, Page};
 use crate::storage::Store;
 
 /// Where the mail comes from. Accounts are known by their email address.
@@ -19,7 +18,7 @@ pub trait Server: Send + Sync {
     fn messages(&self, email: &str, ids: &[MessageId]) -> Result<Vec<Message>, Error>;
     fn body(&self, email: &str, id: &MessageId) -> Result<Body, Error>;
     fn attachment(&self, email: &str, id: &MessageId, part: &str) -> Result<Vec<u8>, Error>;
-    fn mark_read(&self, email: &str, id: &MessageId) -> Result<(), Error>;
+    fn change(&self, email: &str, id: &MessageId, change: Change) -> Result<(), Error>;
     /// Lets the user sign in, suggesting `email`, and returns the address they chose.
     fn sign_in(&self, email: Option<&str>, cancelled: &AtomicBool) -> Result<String, Error>;
     fn sign_out(&self, email: &str) -> Result<(), Error>;
@@ -28,8 +27,16 @@ pub trait Server: Send + Sync {
 pub struct Service {
     server: Box<dyn Server>,
     store: Store,
-    /// When messages were last marked read here: a list asked for earlier may not know.
-    read: Mutex<HashMap<(AccountId, MessageId), Instant>>,
+    /// What was changed here, oldest first: a list asked for earlier may not know.
+    changed: Mutex<Vec<Changed>>,
+}
+
+struct Changed {
+    account: AccountId,
+    id: MessageId,
+    change: Change,
+    /// When the server had made the change, or none while it is asked to.
+    done: Option<Instant>,
 }
 
 impl Service {
@@ -37,7 +44,7 @@ impl Service {
         Service {
             server: Box::new(server),
             store,
-            read: Mutex::default(),
+            changed: Mutex::default(),
         }
     }
 
@@ -84,11 +91,16 @@ impl Service {
     ) -> Result<Page, Error> {
         let start = Instant::now();
         let mut page = self.server.page(&self.email(account)?, folder, next)?;
-        let read = self.read.lock().unwrap();
-        for message in &mut page.messages {
-            let read = read.get(&(account, message.id.clone()));
-            message.unread &= read.is_none_or(|read| *read < start);
+        for changed in self.changed.lock().unwrap().iter() {
+            if changed.account != account || changed.done.is_some_and(|done| done < start) {
+                continue;
+            }
+            let mut messages = page.messages.iter_mut();
+            if let Some(message) = messages.find(|message| message.id == changed.id) {
+                changed.change.apply(message);
+            }
         }
+        page.messages.retain(|message| message.is_in(folder));
         Ok(page)
     }
 
@@ -117,15 +129,29 @@ impl Service {
         self.server.attachment(&self.email(account)?, id, part)
     }
 
-    pub fn mark_read(&self, account: AccountId, id: &MessageId) -> Result<(), Error> {
-        let now = || {
-            let mut read = self.read.lock().unwrap();
-            read.insert((account, id.clone()), Instant::now());
-        };
-        now();
-        self.server.mark_read(&self.email(account)?, id)?;
-        now();
-        self.store.mark_read(account, id).map_err(storage)
+    pub fn change(&self, account: AccountId, id: &MessageId, change: Change) -> Result<(), Error> {
+        let email = self.email(account)?;
+        self.changed.lock().unwrap().push(Changed {
+            account,
+            id: id.clone(),
+            change,
+            done: None,
+        });
+        let result = self.server.change(&email, id, change);
+        {
+            let mut all = self.changed.lock().unwrap();
+            let this = all.iter().position(|changed| {
+                let same = changed.account == account && changed.id == *id;
+                same && changed.change == change && changed.done.is_none()
+            });
+            let this = this.expect("only its own call finishes a change");
+            match &result {
+                Ok(()) => all[this].done = Some(Instant::now()),
+                Err(_) => drop(all.remove(this)),
+            }
+        }
+        result?;
+        self.store.change(account, id, change).map_err(storage)
     }
 
     pub fn setting(&self, name: &str) -> Result<Option<String>, Error> {
@@ -168,6 +194,9 @@ mod tests {
                 preview: String::new(),
                 received: 0,
                 unread: true,
+                starred: false,
+                inbox: true,
+                trashed: false,
             };
             let messages = vec![message];
             Ok(Page {
@@ -192,8 +221,12 @@ mod tests {
             unreachable!()
         }
 
-        fn mark_read(&self, _: &str, _: &MessageId) -> Result<(), Error> {
-            Ok(())
+        fn change(&self, _: &str, id: &MessageId, _: Change) -> Result<(), Error> {
+            if id == "1" {
+                Ok(())
+            } else {
+                Err(Error::NoMessage)
+            }
         }
 
         fn sign_in(&self, _: Option<&str>, _: &AtomicBool) -> Result<String, Error> {
@@ -206,7 +239,7 @@ mod tests {
     }
 
     #[test]
-    fn a_message_read_during_a_refresh_stays_read_but_not_for_ever() {
+    fn a_message_changed_during_a_refresh_stays_so_but_not_for_ever() {
         let (asked, was_asked) = channel();
         let (answer, go) = channel();
         let store = Store::in_memory();
@@ -220,13 +253,31 @@ mod tests {
             was_asked.recv().unwrap();
             during();
             answer.send(()).unwrap();
-            refresh.join().unwrap().unwrap().messages[0].unread
+            let page = refresh.join().unwrap().unwrap();
+            page.messages.first().map(|message| message.unread)
         };
-        assert!(!unread(&|| service
-            .mark_read(account, &"1".into())
-            .unwrap()));
+        let change = |change| service.change(account, &"1".into(), change).unwrap();
+        let read = Change {
+            unread: Some(false),
+            ..Default::default()
+        };
+        let inbox = |inbox| Change {
+            inbox: Some(inbox),
+            ..Default::default()
+        };
+        assert_eq!(unread(&|| change(read)), Some(false));
         // Marked unread again elsewhere.
-        assert!(unread(&|| {}));
+        assert_eq!(unread(&|| {}), Some(true));
+        assert_eq!(unread(&|| change(inbox(false))), None);
+        let archived_and_back = || {
+            change(inbox(false));
+            change(inbox(true));
+        };
+        assert_eq!(unread(&archived_and_back), Some(true));
+        // A change that failed is forgotten.
+        let failed = service.change(account, &"2".into(), read);
+        assert_eq!(failed, Err(Error::NoMessage));
+        assert!(service.changed.lock().unwrap().iter().all(|c| c.id == "1"));
         // An account removed meanwhile gets no mail.
         let other = service.clone();
         let refresh = std::thread::spawn(move || other.refresh(account, Folder::Inbox));

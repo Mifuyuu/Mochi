@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Archive, type LucideIcon, Mail, Star, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -14,7 +15,9 @@ import {
   AlertDialogTitle,
 } from "./components/ui/alert-dialog";
 import { Avatar, AvatarFallback } from "./components/ui/avatar";
+import { Button } from "./components/ui/button";
 import { longDate, names } from "./format";
+import { cn } from "./lib/utils";
 import { safeHtml, splitLinks, webAddress } from "./html";
 import { Failed, Waiting } from "./states";
 
@@ -23,11 +26,12 @@ type Props = {
   message: api.Message;
   /** The body was loaded, so the message has been read. */
   onRead: (message: api.Message) => void;
+  onChange: (change: api.Change) => void;
   onSignIn: () => void;
 };
 
 /** Give it the message as its key, so that nothing of one message carries over to the next. */
-export function Reader({ account, message, onRead, onSignIn }: Props) {
+export function Reader({ account, message, onRead, onChange, onSignIn }: Props) {
   const body = useQuery<api.Body, api.Problem>({
     queryKey: ["body", account, message.id],
     queryFn: async () => {
@@ -50,7 +54,26 @@ export function Reader({ account, message, onRead, onSignIn }: Props) {
   return (
     <article className="flex min-w-0 flex-1 flex-col">
       <header className="flex flex-col gap-4 px-8 pt-6 pb-5 select-text">
-        <h1 className="text-xl font-semibold tracking-tight break-words">{message.subject}</h1>
+        <div className="flex items-start gap-4">
+          <h1 className="min-w-0 flex-1 text-xl font-semibold tracking-tight break-words">{message.subject}</h1>
+          <div className="flex gap-1">
+            <Tool
+              icon={Star}
+              name="Star"
+              pressed={message.starred}
+              onClick={() => onChange({ starred: !message.starred })}
+            />
+            {/* It is marked read once it has loaded. */}
+            <Tool
+              icon={Mail}
+              name="Mark as unread"
+              disabled={message.unread}
+              onClick={() => onChange({ unread: true })}
+            />
+            {message.inbox && <Tool icon={Archive} name="Archive" onClick={() => onChange({ inbox: false })} />}
+            <Tool icon={Trash2} name="Delete" onClick={() => onChange({ trashed: true, inbox: false })} />
+          </div>
+        </div>
         <div className="flex items-center gap-3">
           <Avatar className="size-10">
             <AvatarFallback>{initials.toUpperCase()}</AvatarFallback>
@@ -231,5 +254,28 @@ function HtmlBody({ account, id, body, onLink }: ContentProps) {
       onLoad={(event) => setDocument(event.currentTarget.contentDocument)}
       className="min-h-0 flex-1 border-t bg-white"
     />
+  );
+}
+
+function Tool(props: {
+  icon: LucideIcon;
+  name: string;
+  /** For one that is on or off. */
+  pressed?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label={props.name}
+      title={props.name}
+      aria-pressed={props.pressed}
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
+      <props.icon className={cn(props.pressed && "fill-current")} />
+    </Button>
   );
 }

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { emit } from "@tauri-apps/api/event";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Problem } from "./api";
@@ -35,6 +36,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // They would show again in the next test.
+  toast.dismiss();
   cleanup();
   localStorage.clear();
 });
@@ -79,7 +82,7 @@ test("opening a message shows it and marks it as read", async () => {
   await user.click(await message(/เชียงใหม่/));
   await screen.findByText(/ถ้าว่างบอกด้วยนะ/);
   await screen.findByText("1+ unread");
-  expect(calls("mark_read")).toEqual([{ account: 1, id: "trip" }]);
+  expect(calls("change")).toEqual([{ account: 1, id: "trip", change: { unread: false } }]);
   // The keys go on from there, and the first link is the address itself.
   await user.click(screen.getByRole("link", { name: "https://hotel.example/booking" }));
   expect(calls("open_link")).toEqual([{ address: "https://hotel.example/booking" }]);
@@ -192,6 +195,72 @@ test("new mail joins the list, and its notification opens it", async () => {
   await act(() => emit("open-mail", { account: 2, message: fresh }));
   await screen.findByRole("heading", { name: "Just now" });
   expect(calls("body")).toEqual([{ account: 2, id: "fresh" }]);
+});
+
+test("archived and deleted messages leave the list, and can come back", async () => {
+  const { calls, user } = open();
+  await user.click(await message(/Three new mochi/));
+  await user.click(await button("Archive"));
+  await waitFor(() => expect(screen.queryByRole("option", { name: /Three new mochi/ })).toBeNull());
+  await screen.findByRole("heading", { name: "No message selected" });
+  await user.click(await button("Undo"));
+  await message(/Three new mochi/);
+  // In its old place.
+  expect(screen.getAllByRole("option")[1]!.textContent).toContain("Three new mochi");
+
+  await user.click(await message(/Your bill/));
+  await user.click(await button("Delete"));
+  await screen.findByText("Moved to Trash");
+  await user.click(await button(/^Starred/));
+  await screen.findByText("No messages");
+  const changes = calls("change").map(({ id, change }) => [id, change]);
+  expect(changes).toEqual([
+    ["news", { unread: false }],
+    ["news", { inbox: false }],
+    ["news", { inbox: true }],
+    ["bill", { trashed: true, inbox: false }],
+  ]);
+});
+
+test("a change that fails is taken back", async () => {
+  const { mock, user } = open();
+  await user.click(await message(/Your bill/));
+  mock.failing.change = { signedOut: false, message: "No connection" };
+  await user.click(await button("Delete"));
+  await screen.findByText("No connection");
+  await message(/Your bill/);
+  expect(screen.queryByText("Moved to Trash")).toBeNull();
+});
+
+test("a message can get a star and be unread again", async () => {
+  const { calls, user } = open();
+  // Loaded before the star is given.
+  await user.click(await button(/^Starred/));
+  await message(/Your bill/);
+  await user.click(await button(/^Inbox/));
+  await user.click(await message(/เชียงใหม่/));
+  await screen.findByText("1+ unread");
+  await user.click(await button("Star"));
+  await waitFor(async () => expect((await button("Star")).getAttribute("aria-pressed")).toBe("true"));
+  await user.click(await button("Mark as unread"));
+  await screen.findByText("2+ unread");
+  await screen.findByRole("heading", { name: "No message selected" });
+
+  await user.click(await button(/^Starred/));
+  await user.click(await message(/เชียงใหม่/));
+  // It stays until a refresh, in case it was a mistake.
+  await user.click(await button("Star"));
+  await waitFor(async () => expect((await button("Star")).getAttribute("aria-pressed")).toBe("false"));
+  await message(/เชียงใหม่/);
+  await user.click(await button("Refresh"));
+  await waitFor(() => expect(screen.queryByRole("option", { name: /เชียงใหม่/ })).toBeNull());
+  expect(calls("change").map(({ change }) => change)).toEqual([
+    { unread: false },
+    { starred: true },
+    { unread: true },
+    { unread: false },
+    { starred: false },
+  ]);
 });
 
 test("Mochi sleeps when all is read, wakes when poked, and can be hidden", async () => {

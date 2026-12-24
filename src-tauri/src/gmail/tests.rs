@@ -168,6 +168,10 @@ fn a_page_has_the_details_of_its_messages_newest_first() {
     assert_eq!(first.subject, "(no subject)");
     assert_eq!(first.preview, "Tom & Mali 's &lt;3");
     assert_eq!((first.received, first.unread), (119, true));
+    assert_eq!(
+        (first.inbox, first.starred, first.trashed),
+        (true, false, false)
+    );
 
     let ids = ["7".to_string(), "3".into(), "4".into()];
     let some = gmail.messages("page@x", &ids).unwrap();
@@ -216,13 +220,20 @@ fn a_rejected_token_is_replaced_once() {
         }
         "POST /mail/messages/1/modify" if request.token == "1" => {
             let body: Value = serde_json::from_str(&request.body).unwrap();
-            assert_eq!(body, json!({"removeLabelIds": ["UNREAD"]}));
+            let trash = json!({"addLabelIds": ["TRASH"], "removeLabelIds": ["UNREAD", "INBOX"]});
+            assert_eq!(body, trash);
             (200, json!({}))
         }
         _ => (401, json!({"error": {"code": 401}})),
     });
     credentials::save("me@rejected", "r").unwrap();
-    assert_eq!(gmail.mark_read("me@rejected", &"1".into()), Ok(()));
+    let trash = Change {
+        unread: Some(false),
+        inbox: Some(false),
+        trashed: Some(true),
+        starred: None,
+    };
+    assert_eq!(gmail.change("me@rejected", &"1".into(), trash), Ok(()));
     assert_eq!(count(&log, "POST /token"), 2);
     // A new token does not help here.
     let refused = gmail.body("me@rejected", &"2".into());

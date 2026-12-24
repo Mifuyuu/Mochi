@@ -1,4 +1,4 @@
-import { Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw, Star } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useRef } from "react";
 
 import type { Folder, Message, Problem } from "./api";
@@ -120,6 +120,9 @@ function Row(props: {
           <span role="img" aria-label="Unread" className="size-2 shrink-0 rounded-full bg-primary" />
         )}
         <span className={cn("flex-1 truncate text-sm", message.unread && "font-semibold")}>{who}</span>
+        {message.starred && (
+          <Star role="img" aria-label="Starred" className="size-3 shrink-0 fill-current text-muted-foreground" />
+        )}
         <span className="text-xs text-muted-foreground">{shortDate(message.received)}</span>
       </div>
       <div className="truncate text-sm">{message.subject}</div>

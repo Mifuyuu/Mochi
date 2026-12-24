@@ -46,6 +46,39 @@ pub struct Message {
     /// Seconds since 1970, UTC.
     pub received: i64,
     pub unread: bool,
+    pub starred: bool,
+    pub inbox: bool,
+    pub trashed: bool,
+}
+
+impl Message {
+    pub fn is_in(&self, folder: Folder) -> bool {
+        !self.trashed
+            && match folder {
+                Folder::Inbox => self.inbox,
+                Folder::Starred => self.starred,
+                Folder::Sent => true,
+            }
+    }
+}
+
+/// What the user changed about a message. The rest stays as it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Change {
+    pub unread: Option<bool>,
+    pub starred: Option<bool>,
+    pub inbox: Option<bool>,
+    pub trashed: Option<bool>,
+}
+
+impl Change {
+    pub fn apply(self, message: &mut Message) {
+        message.unread = self.unread.unwrap_or(message.unread);
+        message.starred = self.starred.unwrap_or(message.starred);
+        message.inbox = self.inbox.unwrap_or(message.inbox);
+        message.trashed = self.trashed.unwrap_or(message.trashed);
+    }
 }
 
 /// The body of a message. It comes from anyone: the window must not trust it.
