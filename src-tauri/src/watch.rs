@@ -112,6 +112,10 @@ mod tests {
             Ok(known.map(|(id, received)| message(id, *received)).collect())
         }
 
+        fn search(&self, _: &str, _: &str, _: Option<&str>) -> Result<Page, Error> {
+            unreachable!()
+        }
+
         fn page(&self, _: &str, _: Folder, _: Option<&str>) -> Result<Page, Error> {
             unreachable!()
         }

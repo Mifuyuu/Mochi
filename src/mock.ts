@@ -82,6 +82,11 @@ export function start(changes: Partial<Mock> = {}): Mock {
       const all = mock.mail[folder].filter((m) => !m.trashed && (folder === "sent" || m[folder]));
       return { messages: all.slice(from, to), next: to < all.length ? String(to) : null };
     },
+    search: ({ query }: { query: string }): Page => {
+      const all = [...mock.mail.inbox, ...mock.mail.sent].filter((m) => !m.trashed);
+      const words = (m: Message) => `${m.from} ${m.subject} ${m.preview}`.toLowerCase();
+      return { messages: all.filter((m) => words(m).includes(query.toLowerCase())), next: null };
+    },
     body: ({ id }) => mock.bodies[id] ?? { html: false, text: "Nothing new here.", pictures: [], files: [], replyTo: "", cc: "" },
     change: ({ id, change }) => {
       for (const messages of Object.values(mock.mail)) {

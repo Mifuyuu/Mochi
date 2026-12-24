@@ -56,6 +56,8 @@ export const saved = (account: number, folder: Folder) =>
   invoke<Message[]>("saved", { account, folder });
 export const page = (account: number, folder: Folder, next: string | null) =>
   invoke<Page>("page", { account, folder, next });
+export const search = (account: number, query: string, next: string | null) =>
+  invoke<Page>("search", { account, query, next });
 export const body = (account: number, id: string) => invoke<Body>("body", { account, id });
 export const change = (account: number, id: string, change: Change) =>
   invoke("change", { account, id, change });

@@ -126,15 +126,39 @@
     user-select: none;
     cursor: default;
   }
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
+  /* `html.ts` has the same for messages, which do not get these styles. */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    border-radius: 4px;
+    background: color-mix(in oklab, var(--muted-foreground) 45%, var(--background));
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--muted-foreground);
   }
 }
 
 /* Mochi moves only in answer to something, and then comes to rest. */
-.mochi-eyes {
+/* Melting, and back. */
+.mochi :is(path, ellipse, g) {
+  transition: 600ms ease-in-out;
+  transition-property: d, rx, transform;
+}
+
+.mochi .mochi-eyes {
   transition: transform 120ms ease-out;
+}
+
+.mochi-dizzy {
+  animation: mochi-dizzy 1.2s linear infinite;
+}
+
+@keyframes mochi-dizzy {
+  to {
+    transform: rotate(1turn);
+  }
 }
 
 .mochi-z {
@@ -153,9 +177,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mochi-eyes {
+  .mochi :is(path, ellipse, g),
+  .mochi .mochi-eyes {
     transition: none;
   }
+  .mochi-dizzy,
   .mochi-z {
     animation: none;
   }

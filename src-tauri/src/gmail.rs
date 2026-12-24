@@ -248,11 +248,12 @@ impl Gmail {
     }
 }
 
-impl Server for Gmail {
-    fn page(&self, email: &str, folder: Folder, page: Option<&str>) -> Result<Page, Error> {
+impl Gmail {
+    /// The messages with a label, or those found by a query.
+    fn list(&self, email: &str, which: (&str, &str), page: Option<&str>) -> Result<Page, Error> {
         let mut query = Serializer::new(String::new());
         query
-            .append_pair("labelIds", folder.label())
+            .append_pair(which.0, which.1)
             .append_pair("maxResults", &PAGE_SIZE.to_string());
         if let Some(page) = page {
             query.append_pair("pageToken", page);
@@ -262,6 +263,16 @@ impl Server for Gmail {
             messages: self.details(email, &ids(&list))?,
             next: list["nextPageToken"].as_str().map(String::from),
         })
+    }
+}
+
+impl Server for Gmail {
+    fn page(&self, email: &str, folder: Folder, page: Option<&str>) -> Result<Page, Error> {
+        self.list(email, ("labelIds", folder.label()), page)
+    }
+
+    fn search(&self, email: &str, query: &str, page: Option<&str>) -> Result<Page, Error> {
+        self.list(email, ("q", query), page)
     }
 
     fn newest(&self, email: &str) -> Result<Vec<MessageId>, Error> {

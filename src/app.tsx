@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Toaster, toast } from "sonner";
 
 import * as api from "./api";
@@ -16,26 +17,30 @@ import { type Beginning, Composer, forget, kept as keptDraft, type Writing } fro
 import { MessageList } from "./message-list";
 import { Mochi } from "./mochi";
 import { Reader } from "./reader";
+import { Search } from "./search";
 import { Settings } from "./settings";
 import { FOLDERS, Sidebar } from "./sidebar";
 import { Failed, Waiting } from "./states";
 import { TitleBar } from "./title-bar";
 
 type Pages = InfiniteData<api.Page, string | null>;
+/** A folder, or what was searched for. The third part of the key of a list. */
+type Place = api.Folder | "search";
 
 export function App() {
+  const [middle, setMiddle] = useState<HTMLElement | null>(null);
   return (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-      <TitleBar />
+      <TitleBar onMiddle={setMiddle} />
       <main className="flex min-h-0 flex-1">
-        <Accounts />
+        <Accounts titleBar={middle} />
       </main>
       <Toaster theme="system" position="bottom-right" closeButton />
     </div>
   );
 }
 
-function Accounts() {
+function Accounts({ titleBar }: { titleBar: HTMLElement | null }) {
   const client = useQueryClient();
   const accounts = useQuery<api.Account[], api.Problem>({
     queryKey: ["accounts"],
@@ -108,6 +113,7 @@ function Accounts() {
   }
   return (
     <Mail
+      titleBar={titleBar}
       accounts={accounts.data}
       account={account}
       removing={removal.isPending ? removal.variables : null}
@@ -119,6 +125,8 @@ function Accounts() {
 }
 
 function Mail(props: {
+  /** Where the search goes. */
+  titleBar: HTMLElement | null;
   accounts: api.Account[];
   account: api.Account;
   /** The account that is being signed out. */
@@ -131,7 +139,9 @@ function Mail(props: {
   const account = props.account.id;
   const [folder, setFolder] = useState<api.Folder>("inbox");
   const [opened, setOpened] = useState<{ place: string; message: api.Message } | null>(null);
-  const place = `${account} ${folder}`;
+  const [query, setQuery] = useState("");
+  const at: Place = query ? "search" : folder;
+  const place = `${account} ${at} ${query}`;
   const [settings, setSettings] = useState(false);
   const [draft, setDraft] = useState<Writing | null>(keptDraft);
   // It goes with its account.
@@ -141,33 +151,37 @@ function Mail(props: {
     else setDraft({ ...draft, account, start: draft.text, files: [] });
   };
   // Going to another folder or account closes the message.
-  const open = opened?.place === place && isIn(folder, opened.message) ? opened.message : null;
-  const key = ["list", account, folder];
+  const open = opened?.place === place && isIn(at, opened.message) ? opened.message : null;
+  const key = ["list", account, at, query];
   const list = useInfiniteQuery<api.Page, api.Problem, Pages, unknown[], string | null>({
     queryKey: key,
-    queryFn: ({ pageParam }) => api.page(account, folder, pageParam),
+    queryFn: ({ pageParam }) =>
+      query ? api.search(account, query, pageParam) : api.page(account, folder, pageParam),
+    // The same search later may find more.
+    gcTime: query ? 0 : Infinity,
     initialPageParam: null,
     getNextPageParam: (page) => page.next,
   });
   const saved = useQuery<api.Message[]>({
     queryKey: ["saved", account, folder],
     queryFn: () => api.saved(account, folder),
-    enabled: list.isPending,
+    enabled: list.isPending && !query,
   });
   const pages = list.data?.pages;
-  const kept = saved.data?.filter((message) => isIn(folder, message));
-  const messages = pages ? shown(pages, folder) : kept?.length ? kept : undefined;
+  const kept = query ? undefined : saved.data?.filter((message) => isIn(folder, message));
+  const messages = pages ? shown(pages, at) : kept?.length ? kept : undefined;
 
   const { onAccount } = props;
   useEffect(() => {
     const arrived = listen<api.NewMail>("new-mail", ({ payload: { account, messages } }) => {
-      client.setQueryData<Pages>(["list", account, "inbox"], (data) => data && added(data, messages));
+      client.setQueryData<Pages>(["list", account, "inbox", ""], (data) => data && added(data, messages));
     });
     const selected = listen<api.OpenMail>("open-mail", ({ payload: { account, message } }) => {
       onAccount(account);
       setFolder("inbox");
+      setQuery("");
       setSettings(false);
-      setOpened(message && { place: `${account} inbox`, message });
+      setOpened(message && { place: `${account} inbox `, message });
     });
     return () => {
       for (const listening of [arrived, selected]) void listening.then((stop) => stop());
@@ -180,8 +194,8 @@ function Mail(props: {
     void list.refetch();
   };
   const show = ({ account, message, change }: Changing) => {
-    for (const folder of Object.keys(FOLDERS) as api.Folder[]) {
-      client.setQueryData<Pages>(["list", account, folder], (data) => data && changed(data, folder, message, change));
+    for (const [key, data] of client.getQueriesData<Pages>({ queryKey: ["list", account] })) {
+      if (data) client.setQueryData<Pages>(key, changed(data, key[2] as Place, message, change));
     }
     const patch = (one: api.Message) => (one.id === message.id ? { ...one, ...change } : one);
     client.setQueriesData<api.Message[]>({ queryKey: ["saved", account] }, (messages) => messages?.map(patch));
@@ -211,7 +225,7 @@ function Mail(props: {
     if (message.unread) changing.mutate({ account, message, change: { unread: false } });
   };
   const unread = (of: api.Folder) => {
-    const pages = client.getQueryData<Pages>(["list", account, of])?.pages;
+    const pages = client.getQueryData<Pages>(["list", account, of, ""])?.pages;
     const messages = pages ? shown(pages, of) : of === folder ? (kept ?? []) : [];
     const count = messages.filter((message) => message.unread).length;
     // There may be more in the pages that are not loaded.
@@ -219,22 +233,37 @@ function Mail(props: {
   };
   const again = () => props.onSignIn(props.account.email);
   const failed = list.error && !list.isFetchNextPageError && !list.isFetching ? list.error : null;
-  const caughtUp = folder === "inbox" && !!pages && !failed && unread("inbox") === null;
+  const caughtUp = at === "inbox" && !!pages && !failed && unread("inbox") === null;
 
   return (
     <>
+      {props.titleBar &&
+        createPortal(
+          <Search
+            own={props.account.email}
+            query={query}
+            onSearch={(wanted) => {
+              setSettings(false);
+              if (wanted && wanted === query) refresh();
+              else setQuery(wanted);
+            }}
+          />,
+          props.titleBar,
+        )}
       <Sidebar
         accounts={props.accounts}
         account={props.account}
-        folder={folder}
+        folder={query ? null : folder}
         unread={unread}
         settings={settings}
         onAccount={(account) => {
           setSettings(false);
+          setQuery("");
           onAccount(account);
         }}
         onFolder={(folder) => {
           setSettings(false);
+          setQuery("");
           setFolder(folder);
         }}
         onAdd={() => props.onSignIn(null)}
@@ -249,10 +278,12 @@ function Mail(props: {
             <MessageList
               // Each folder has its own scroll position.
               key={place}
-              folder={folder}
+              title={query ? "Search" : FOLDERS[folder].name}
+              sent={at === "sent"}
+              empty={query ? `Nothing found for “${query}”` : "No messages"}
               messages={messages}
               open={open?.id ?? null}
-              unread={unread(folder)}
+              unread={query ? null : unread(folder)}
               busy={list.isFetching}
               problem={failed}
               next={pages?.at(-1)?.next ?? null}
@@ -297,7 +328,7 @@ function Mail(props: {
           from={sender.email}
           onClose={() => setDraft(null)}
           onSent={() => {
-            const sent = ["list", draft.account, "sent"];
+            const sent = ["list", draft.account, "sent", ""];
             client.setQueryData<Pages>(sent, (data) => data && firstPage(data));
             void client.invalidateQueries({ queryKey: sent });
           }}
@@ -322,20 +353,20 @@ const undone = ({ account, message, change }: Changing): Changing => {
 };
 
 /** One that lost its star stays in Starred until a refresh, so that it can get it back. */
-const isIn = (folder: api.Folder, message: api.Message) =>
+const isIn = (folder: Place, message: api.Message) =>
   !message.trashed && (folder !== "inbox" || message.inbox);
 
 /** New mail moves messages from one page to the next, so one can be in two. */
-function shown(pages: api.Page[], folder: api.Folder): api.Message[] {
+function shown(pages: api.Page[], folder: Place): api.Message[] {
   const all = pages.flatMap((page) => page.messages);
   const distinct = [...new Map(all.map((message) => [message.id, message])).values()];
   return distinct.filter((message) => isIn(folder, message)).sort((a, b) => b.received - a.received);
 }
 
 /** Changes a message in a folder, or adds it if the change brings it there. */
-function changed(data: Pages, folder: api.Folder, message: api.Message, change: api.Change): Pages {
+function changed(data: Pages, folder: Place, message: api.Message, change: api.Change): Pages {
   if (!data.pages.some((page) => page.messages.some(({ id }) => id === message.id))) {
-    return folder !== "sent" && change[folder] ? added(data, [{ ...message, ...change }]) : data;
+    return (folder === "inbox" || folder === "starred") && change[folder] ? added(data, [{ ...message, ...change }]) : data;
   }
   return {
     ...data,

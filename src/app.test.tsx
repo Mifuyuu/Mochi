@@ -9,6 +9,9 @@ import type { Problem } from "./api";
 import { App } from "./app";
 import { type Mock, start } from "./mock";
 import { queries } from "./queries";
+import { melt, squeak } from "./sound";
+
+vi.mock("./sound", () => ({ melt: vi.fn(), squeak: vi.fn() }));
 
 /** Brings the end of the list into view. */
 let reachEnd: () => void;
@@ -365,12 +368,52 @@ test("files are sent, and have to be chosen again after a restart", async () => 
   });
 });
 
+test("mail is searched, and the folder comes back afterwards", async () => {
+  const { calls, user } = open();
+  await message(/Your bill/);
+  const search = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Search mail" });
+  await user.type(search(), " bakery {Enter}");
+  await screen.findByRole("heading", { name: "Search" });
+  expect(document.activeElement).toBe(search());
+  await user.click(await message(/Three new mochi/));
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+  expect(calls("search")).toEqual([{ account: 1, query: "bakery", next: null }]);
+
+  // What is changed here is changed in the folder too, and the other way round.
+  await screen.findByTitle("Message");
+  await user.click(await button("Archive"));
+  await message(/Three new mochi/);
+  await user.click(await button("Delete"));
+  await screen.findByText("Nothing found for “bakery”");
+  await user.click(await button("Clear search"));
+  await message(/Your bill/);
+  expect(screen.queryByRole("option", { name: /Three new mochi/ })).toBeNull();
+  expect(search().value).toBe("");
+  expect(document.activeElement).toBe(search());
+  expect(calls("page")).toHaveLength(1);
+
+  await user.type(search(), "bill{Enter}");
+  await screen.findByRole("heading", { name: "Search" });
+  await user.click(await button(/^Starred/));
+  await screen.findByRole("heading", { name: "Starred" });
+  expect(search().value).toBe("");
+});
+
 test("Mochi sleeps when all is read, wakes when poked, and can be hidden", async () => {
   const mail = { inbox: [], starred: [], sent: [] };
   const { user } = open({ mail });
   await user.click(await button("Mochi, asleep"));
   await button("Mochi");
   expect(Element.prototype.animate).toHaveBeenCalled();
+  expect(squeak).toHaveBeenCalledTimes(1);
+  vi.useFakeTimers();
+  for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole("button", { name: "Mochi" }));
+  screen.getByRole("button", { name: "Mochi, dizzy" });
+  expect(squeak).toHaveBeenCalledTimes(4);
+  expect(melt).toHaveBeenCalledTimes(1);
+  act(() => void vi.advanceTimersByTime(4000));
+  vi.useRealTimers();
+  await button("Mochi, asleep");
   await user.click(await button("Hide Mochi"));
   expect(screen.queryByRole("button", { name: "Mochi" })).toBeNull();
   await user.click(await button("Show Mochi"));

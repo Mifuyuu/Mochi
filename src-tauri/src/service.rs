@@ -14,6 +14,8 @@ use crate::storage::Store;
 pub trait Server: Send + Sync {
     /// The newest messages of a folder, or those of `page`, the `next` of the page before.
     fn page(&self, email: &str, folder: Folder, page: Option<&str>) -> Result<Page, Error>;
+    /// The newest messages that Gmail finds in all mail but Spam and Trash, a page at a time too.
+    fn search(&self, email: &str, query: &str, page: Option<&str>) -> Result<Page, Error>;
     /// The ids of the newest messages in the inbox. Costs little, so it can be asked often.
     fn newest(&self, email: &str) -> Result<Vec<MessageId>, Error>;
     /// The messages with these ids, newest first, without those deleted in the meantime.
@@ -96,6 +98,26 @@ impl Service {
     ) -> Result<Page, Error> {
         let start = Instant::now();
         let mut page = self.server.page(&self.email(account)?, folder, next)?;
+        self.update(account, &mut page, start);
+        page.messages.retain(|message| message.is_in(folder));
+        Ok(page)
+    }
+
+    pub fn search(
+        &self,
+        account: AccountId,
+        query: &str,
+        next: Option<&str>,
+    ) -> Result<Page, Error> {
+        let start = Instant::now();
+        let mut page = self.server.search(&self.email(account)?, query, next)?;
+        self.update(account, &mut page, start);
+        page.messages.retain(|message| !message.trashed);
+        Ok(page)
+    }
+
+    /// Makes the changes in a page that was asked for at `start`, before they were made.
+    fn update(&self, account: AccountId, page: &mut Page, start: Instant) {
         for changed in self.changed.lock().unwrap().iter() {
             if changed.account != account || changed.done.is_some_and(|done| done < start) {
                 continue;
@@ -105,8 +127,6 @@ impl Service {
                 changed.change.apply(message);
             }
         }
-        page.messages.retain(|message| message.is_in(folder));
-        Ok(page)
     }
 
     pub fn newest(&self, account: AccountId) -> Result<Vec<MessageId>, Error> {
@@ -221,6 +241,10 @@ mod tests {
                 messages,
                 next: None,
             })
+        }
+
+        fn search(&self, _: &str, _: &str, _: Option<&str>) -> Result<Page, Error> {
+            unreachable!()
         }
 
         fn newest(&self, _: &str) -> Result<Vec<MessageId>, Error> {

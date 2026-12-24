@@ -150,6 +150,9 @@ fn a_page_has_the_details_of_its_messages_newest_first() {
             (200, json!({"messages": [{"id": "9"}, {"id": "8"}]}))
         }
         "GET /mail/messages?labelIds=SENT&maxResults=50" => (200, json!({})),
+        "GET /mail/messages?q=from%3Amali+%E0%B8%81%26&maxResults=50&pageToken=p" => {
+            (200, json!({"messages": [{"id": "5"}]}))
+        }
         line => {
             assert_eq!(request.token, "access-page");
             let id = line.strip_prefix("GET /mail/messages/").unwrap();
@@ -184,6 +187,8 @@ fn a_page_has_the_details_of_its_messages_newest_first() {
     let empty = gmail.page("page@x", Folder::Sent, None).unwrap();
     assert!(empty.messages.is_empty() && empty.next.is_none());
     assert_eq!(gmail.newest("page@x").unwrap(), ["9", "8"]);
+    let found = gmail.search("page@x", "from:mali ก&", Some("p")).unwrap();
+    assert_eq!(found.messages[0].id, "5");
     // One token does for all of it.
     assert_eq!(count(&log, "POST /token"), 1);
 }

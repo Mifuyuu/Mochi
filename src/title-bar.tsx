@@ -45,7 +45,8 @@ function WindowButton({ className, ...props }: ComponentProps<"button"> & { "ari
   );
 }
 
-export function TitleBar() {
+/** `onMiddle` gets the place between the name and the buttons, for others to fill. */
+export function TitleBar({ onMiddle }: { onMiddle: (place: HTMLElement | null) => void }) {
   const dark = useDark();
   const maximized = useMaximized();
   const window = getCurrentWindow();
@@ -53,7 +54,11 @@ export function TitleBar() {
     <header data-tauri-drag-region className="flex h-11 shrink-0 items-center gap-1 px-2">
       <Logo className="pointer-events-none ml-2 size-5" />
       <span className="pointer-events-none ml-1 text-sm font-semibold">Mochi</span>
-      <div data-tauri-drag-region className="h-full flex-1" />
+      <div
+        ref={onMiddle}
+        data-tauri-drag-region
+        className="flex h-full min-w-0 flex-1 items-center justify-center px-4"
+      />
       <WindowButton
         aria-label={dark ? "Light theme" : "Dark theme"}
         onClick={() => setTheme(!dark).catch((e: Problem) => toast.error(e.message))}

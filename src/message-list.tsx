@@ -1,15 +1,18 @@
 import { Loader2, RefreshCw, Star } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useRef } from "react";
 
-import type { Folder, Message, Problem } from "./api";
+import type { Message, Problem } from "./api";
 import { Button } from "./components/ui/button";
 import { names, shortDate } from "./format";
 import { cn } from "./lib/utils";
-import { FOLDERS } from "./sidebar";
 import { Failed, Waiting } from "./states";
 
 export function MessageList(props: {
-  folder: Folder;
+  title: string;
+  /** Whether to show who messages went to, instead of who they came from. */
+  sent: boolean;
+  /** Said when there are none. */
+  empty: string;
   /** Undefined while there are none to show yet. */
   messages: Message[] | undefined;
   open: string | null;
@@ -44,7 +47,7 @@ export function MessageList(props: {
   return (
     <section className="flex w-[330px] shrink-0 flex-col border-r">
       <div className="flex items-center gap-2 px-4 pt-4 pb-3">
-        <h1 className="flex-1 text-2xl font-semibold tracking-tight">{FOLDERS[props.folder].name}</h1>
+        <h1 className="flex-1 text-2xl font-semibold tracking-tight">{props.title}</h1>
         {props.unread && <span className="text-xs text-muted-foreground">{props.unread} unread</span>}
         <Button
           variant="ghost"
@@ -62,12 +65,12 @@ export function MessageList(props: {
       ) : !messages ? (
         <Waiting>Loading messages…</Waiting>
       ) : messages.length === 0 ? (
-        <p className="m-auto text-sm text-muted-foreground">No messages</p>
+        <p className="m-auto text-sm text-muted-foreground">{props.empty}</p>
       ) : (
         <div
           ref={list}
           role="listbox"
-          aria-label={FOLDERS[props.folder].name}
+          aria-label={props.title}
           aria-activedescendant={open ? `${id}-${open}` : undefined}
           tabIndex={0}
           onKeyDown={move}
@@ -78,7 +81,7 @@ export function MessageList(props: {
               key={message.id}
               id={`${id}-${message.id}`}
               message={message}
-              sent={props.folder === "sent"}
+              sent={props.sent}
               selected={message.id === open}
               onClick={() => onOpen(message)}
             />
@@ -125,7 +128,7 @@ function Row(props: {
         )}
         <span className="text-xs text-muted-foreground">{shortDate(message.received)}</span>
       </div>
-      <div className="truncate text-sm">{message.subject}</div>
+      <div className={cn("truncate text-sm", !message.unread && "text-muted-foreground")}>{message.subject}</div>
       <div className="truncate text-xs leading-5 text-muted-foreground">{message.preview}</div>
     </div>
   );

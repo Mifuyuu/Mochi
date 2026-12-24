@@ -42,7 +42,8 @@ function Label({ children }: { children: ReactNode }) {
 export function Sidebar(props: {
   accounts: Account[];
   account: Account;
-  folder: Folder;
+  /** The one that is shown, if any. */
+  folder: Folder | null;
   unread: (folder: Folder) => string | null;
   /** Whether the settings are open, instead of a folder. */
   settings: boolean;

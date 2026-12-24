@@ -98,6 +98,19 @@ async fn page(
 }
 
 #[tauri::command]
+async fn search(
+    app: Shared<'_>,
+    account: AccountId,
+    query: String,
+    next: Option<String>,
+) -> Result<Page, Error> {
+    blocking(app, move |_, service| {
+        service.search(account, &query, next.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn body(app: Shared<'_>, account: AccountId, id: MessageId) -> Result<Body, Error> {
     blocking(app, move |_, service| service.body(account, &id)).await
 }
@@ -273,6 +286,7 @@ fn main() {
             accounts,
             saved,
             page,
+            search,
             body,
             change,
             send,

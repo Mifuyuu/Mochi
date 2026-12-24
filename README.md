@@ -11,6 +11,7 @@ Mochi shows the mail of all your Gmail accounts in one window, without a browser
 
 - **Several accounts.** Each signs in through Google in your browser, so Mochi never sees a password.
 - **Read, star, archive and delete.** The list changes at once, and archiving and deleting can be undone.
+- **Search.** It works like the search in Gmail, with the same words such as `from:` and `has:attachment`.
 - **New mail by itself.** Mochi looks every minute while it is open, and notifies you for the accounts you choose.
 - **Files.** Save what you receive, and send up to 25 MB.
 - **Light and dark.** It follows your system until you choose.
@@ -26,7 +27,7 @@ New messages and replies open in a panel that stays while you look at other mail
 
 ### Meet Mochi
 
-Mochi watches your pointer, wobbles when you poke it, and takes a nap when you have read everything. If you prefer to work alone, you can hide it.
+Mochi watches your pointer, squeaks when you poke it, and takes a nap when you have read everything. If you prefer to work alone, you can hide it.
 
 <table>
   <tr>
@@ -94,7 +95,7 @@ With a free Cloudflare account, `npm run worker` sets up a small Worker of your 
 
 ## Not there yet
 
-Search, forwarding, formatted text, signatures, an installer, and notifications while Mochi is closed.
+Forwarding, formatted text, signatures, an installer, and notifications while Mochi is closed.
 
 ---
 
