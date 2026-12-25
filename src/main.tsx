@@ -14,6 +14,8 @@ if (import.meta.env.MODE === "mock") {
   if (location.hash === "#read") mock.mail.inbox.forEach((message) => (message.unread = false));
 }
 
+if (import.meta.env.MODE === "demo") (await import("./demo")).startDemo();
+
 createRoot(document.getElementById("root")!).render(
   <QueryClientProvider client={new QueryClient(queries)}>
     <App />

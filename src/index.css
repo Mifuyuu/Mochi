@@ -141,6 +141,17 @@
   }
 }
 
+/* `demo.ts` */
+.untouched {
+  & [class*="overflow-y-auto"] {
+    overflow-y: hidden;
+    scrollbar-gutter: stable;
+  }
+  & iframe {
+    pointer-events: none;
+  }
+}
+
 /* The message being written. Mail programs have the same by themselves. */
 .written {
   & :is(ul, ol) {

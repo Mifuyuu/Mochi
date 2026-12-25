@@ -271,7 +271,7 @@ Phases A to D are complete on Windows 11, first with CPUI and since 2026-12-24 w
 
 Working on it:
 - Run with `npx tauri dev`. Build with `npx tauri build --no-bundle`, which writes `src-tauri/target/release/mochi.exe`, or with `--bundles nsis` for the installer too. A running `mochi.exe` must be quit first, from its icon near the clock.
-- `npm run dev -- --mode mock` shows the interface with made-up mail at http://localhost:1420, in any browser. `#welcome` shows it without an account and `#read` with everything read.
+- `npm run dev -- --mode mock` shows the interface with made-up mail at http://localhost:1420, in any browser. `#welcome` shows it without an account and `#read` with everything read. `npm run demo` builds the same interface with the mail of `src/demo.ts` into `../Mochi-Website/public/demo`, for people to try on the website. Run it again when the interface has changed.
 - Test with `npm test` (48 tests) and, in `src-tauri`, `cargo test` (47 tests, and two that need `-- --ignored`: one shows a real notification, one asks the internet for real logos). All pass; `cargo fmt --check`, `cargo clippy` and `tsc` are clean.
 - The CPUI version is in `backup/cpui-2026-12-24`, with its program.
 - GitHub checks the libraries in `package-lock.json` and `Cargo.lock` against known vulnerabilities (Dependabot alerts, on since 2026-12-24). It only warns, and changes nothing by itself.

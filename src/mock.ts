@@ -2,11 +2,14 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
 import type { Account, Body, Brand, Folder, Message, Page, Problem, Theme } from "./api";
 
+type Mail = Message & { account?: number };
+
 /** A made-up Rust side, for tests and for work on the interface without real mail. */
 export type Mock = {
   accounts: Account[];
-  /** By folder, newest first. Those of a folder that is not here are looked for in the inbox. */
-  mail: { inbox: Message[] } & Partial<Record<Folder, Message[]>>;
+  /** By folder, newest first. Those of a folder that is not here are looked for in the inbox. All accounts
+   * have those that do not name one. */
+  mail: { inbox: Mail[] } & Partial<Record<Folder, Mail[]>>;
   bodies: Record<string, Body>;
   /** The senders with a verified logo, by domain. */
   brands: Record<string, Brand>;
@@ -97,18 +100,19 @@ export function start(changes: Partial<Mock> = {}): Mock {
   const commands: Record<string, (args: any) => unknown> = {
     accounts: () => mock.accounts,
     saved: () => [],
-    page: ({ folder, next }: { folder: Folder; next: string | null }): Page => {
+    page: ({ account, folder, next }: { account: number; folder: Folder; next: string | null }): Page => {
       const from = Number(next ?? 0);
       const to = from + mock.pageSize;
       const all = (mock.mail[folder] ?? mock.mail.inbox).filter((m) => {
+        if ((m.account ?? account) !== account) return false;
         if (folder === "trash") return m.trashed;
         if (m.trashed || m.spam) return folder === "spam" && !m.trashed;
         return folder === "sent" || (folder === "archive" ? !m.inbox : m[folder]);
       });
       return { messages: all.slice(from, to), next: to < all.length ? String(to) : null };
     },
-    search: ({ query }: { query: string }): Page => {
-      const all = [...mock.mail.inbox, ...(mock.mail.sent ?? [])].filter((m) => !m.trashed && !m.spam);
+    search: ({ account, query }: { account: number; query: string }): Page => {
+      const all = [...mock.mail.inbox, ...(mock.mail.sent ?? [])].filter((m) => (m.account ?? account) === account && !m.trashed && !m.spam);
       const words = (m: Message) => `${m.from} ${m.subject} ${m.preview}`.toLowerCase();
       return { messages: all.filter((m) => words(m).includes(query.toLowerCase())), next: null };
     },
@@ -142,6 +146,8 @@ export function start(changes: Partial<Mock> = {}): Mock {
     theme: () => mock.theme,
     set_theme: ({ theme }) => {
       mock.theme = theme;
+      // On a website, the frame that Mochi is in has the theme.
+      if (window.frameElement) (window.frameElement as HTMLElement).style.colorScheme = theme === "system" ? "" : theme;
     },
     updates: () => mock.updates,
     set_updates: ({ on }) => {
@@ -156,6 +162,8 @@ export function start(changes: Partial<Mock> = {}): Mock {
       mock.accounts = mock.accounts.map((one) => (one.id === account ? { ...one, notify } : one));
     },
     "plugin:window|is_maximized": () => false,
+    // On a website it opens again, as new.
+    "plugin:window|close": () => window.frameElement && location.reload(),
   };
   mockWindows("main");
   mockIPC(
