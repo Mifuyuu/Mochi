@@ -16,8 +16,9 @@ const STYLE = `
   a { color: #1d4ed8; }
   ::-webkit-scrollbar { width: 5px; height: 5px; background: #fff; }
   ::-webkit-scrollbar-corner { background: #fff; }
-  ::-webkit-scrollbar-thumb { border-radius: 4px; background: #bbb; }
-  ::-webkit-scrollbar-thumb:hover { background: #737373; }`;
+  ::-webkit-scrollbar-thumb { border-radius: 4px; background: var(--bar, transparent); }
+  ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background: #737373; }
+  html:hover { --bar: #bbb; }`;
 
 /**
  * The page to show in the frame. Pictures have no source yet: `data-part` holds the place of one

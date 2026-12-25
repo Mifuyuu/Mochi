@@ -128,15 +128,23 @@
     cursor: default;
   }
   /* `html.ts` has the same for messages, which stay white and do not get these styles. */
+  /* Only seen where the mouse is. As a variable, since `:hover` alone does not draw them again. */
+  * {
+    --bar: transparent;
+  }
+  :hover {
+    --bar: color-mix(in oklab, var(--muted-foreground) 45%, var(--background));
+  }
   ::-webkit-scrollbar {
     width: 5px;
     height: 5px;
   }
   ::-webkit-scrollbar-thumb {
     border-radius: 4px;
-    background: color-mix(in oklab, var(--muted-foreground) 45%, var(--background));
+    background: var(--bar);
   }
-  ::-webkit-scrollbar-thumb:hover {
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
     background: var(--muted-foreground);
   }
 }
