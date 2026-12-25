@@ -127,7 +127,7 @@
     user-select: none;
     cursor: default;
   }
-  /* `html.ts` has the same for messages, which do not get these styles. */
+  /* `html.ts` has the same for messages, which stay white and do not get these styles. */
   ::-webkit-scrollbar {
     width: 5px;
     height: 5px;

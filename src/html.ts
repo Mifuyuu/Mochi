@@ -17,13 +17,7 @@ const STYLE = `
   ::-webkit-scrollbar { width: 5px; height: 5px; background: #fff; }
   ::-webkit-scrollbar-corner { background: #fff; }
   ::-webkit-scrollbar-thumb { border-radius: 4px; background: #bbb; }
-  ::-webkit-scrollbar-thumb:hover { background: #737373; }
-  /* The message stays white in the dark theme, but not what is around it. */
-  @media (prefers-color-scheme: dark) {
-    ::-webkit-scrollbar, ::-webkit-scrollbar-corner { background: #0a0a0a; }
-    ::-webkit-scrollbar-thumb { background: #4e4e4e; }
-    ::-webkit-scrollbar-thumb:hover { background: #a1a1a1; }
-  }`;
+  ::-webkit-scrollbar-thumb:hover { background: #737373; }`;
 
 /**
  * The page to show in the frame. Pictures have no source yet: `data-part` holds the place of one

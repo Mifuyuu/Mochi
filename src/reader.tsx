@@ -191,7 +191,7 @@ export function Reader({ account, own, message, sent, onRead, onChange, onWrite,
               )}
             </div>
             {/* All of it, on a line of its own, as anyone can use any name. */}
-            {address !== name && <p className="text-xs break-all text-muted-foreground">{address}</p>}
+            {address !== name && <p className="text-xs break-all text-muted-foreground">From {address}</p>}
             <p className="truncate text-xs text-muted-foreground">To {message.to}</p>
           </div>
           <time className="text-xs text-muted-foreground">{longDate(message.received)}</time>

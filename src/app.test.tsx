@@ -144,7 +144,7 @@ test("a false sender is told, and a link that hides its site asks first", async 
   await user.click(await message(/ไปเชียงใหม่/));
   const note = await screen.findByRole("note");
   expect(note.textContent).toContain("contains “service@paypal.com”, but the message came from x@evil.example.");
-  screen.getByText("x@evil.example");
+  screen.getByText("From x@evil.example");
   await user.click(await screen.findByRole("link", { name: link }));
   await screen.findByRole("alertdialog", { name: "Open evil.example?" });
   expect(calls("open_link")).toEqual([]);
