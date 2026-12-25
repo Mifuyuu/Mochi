@@ -14,7 +14,7 @@ const STYLE = `
     overflow-wrap: anywhere; }
   img { max-width: 100%; height: auto; }
   a { color: #1d4ed8; }
-  ::-webkit-scrollbar { width: 8px; height: 8px; background: #fff; }
+  ::-webkit-scrollbar { width: 5px; height: 5px; background: #fff; }
   ::-webkit-scrollbar-corner { background: #fff; }
   ::-webkit-scrollbar-thumb { border-radius: 4px; background: #bbb; }
   ::-webkit-scrollbar-thumb:hover { background: #737373; }

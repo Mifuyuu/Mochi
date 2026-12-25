@@ -129,8 +129,8 @@
   }
   /* `html.ts` has the same for messages, which do not get these styles. */
   ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 5px;
+    height: 5px;
   }
   ::-webkit-scrollbar-thumb {
     border-radius: 4px;
