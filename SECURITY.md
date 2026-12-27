@@ -16,4 +16,6 @@ Only the newest version gets fixes.
 
 ## What is known
 
-A harmful program that already runs as you on your computer can reach what Mochi can reach. Other limits are under “Known limitations” in [PLAN.md](PLAN.md).
+A harmful program that already runs as you on your computer can reach what Mochi can reach. That includes the key of the saved mail and the sign-ins.
+
+The ids, times, folders and marks (such as read or starred) of messages are saved without encryption. Senders, subjects and previews are encrypted.

@@ -106,8 +106,6 @@ With a free Cloudflare account, `npm run worker` sets up a small Worker of your 
 | `npm test` | Tests the interface and the Worker |
 | `cargo test` in `src-tauri` | Tests everything behind it, against a made-up Google |
 
-[PLAN.md](PLAN.md) explains how the parts fit together, how mail is kept safe, and what is known not to work.
-
 ## Not there yet
 
 Signatures, and colors or pictures in the text you write.
