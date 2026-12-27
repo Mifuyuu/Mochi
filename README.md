@@ -116,4 +116,8 @@ Signatures, and colors or pictures in the text you write.
 
 [Terms of use](TERMS.md) · [License](LICENSE) · [Report a security problem](SECURITY.md)
 
-Mochi is free to use, but not open source. It is not made or endorsed by Google. Gmail is a trademark of Google LLC.
+Copyright (c) 2026 Mifuyuu. Mochi is free software: you may use, change and share it under the [GNU General Public License, version 3](LICENSE). If you share a changed Mochi, share its source code under the same license. It comes without any warranty.
+
+The license covers the code. It gives no right to the name Mochi, its logo or its mascot as the mark of another product, so give yours its own.
+
+Mochi is not made or endorsed by Google. Gmail is a trademark of Google LLC.

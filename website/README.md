@@ -10,4 +10,4 @@ Every page loads Vercel Web Analytics and Speed Insights from `/_vercel/`, which
 
 To ask something about Mochi, [open an issue](https://github.com/Mifuyuu/Mochi-Website/issues). Everyone can read it, so leave out anything private.
 
-Copyright (c) 2026 Mifuyuu. All rights reserved.
+Copyright (c) 2026 Mifuyuu, under the same [license](../LICENSE) as Mochi. The fonts have their own, next to them.
