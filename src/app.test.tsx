@@ -649,6 +649,16 @@ test("a reply quotes the message, and is discarded only after a question", async
   await waitFor(() => expect(mock.draft).toBeNull());
 });
 
+test("a reply to plain text quotes each line once", async () => {
+  const { mock, user } = open();
+  // Lines end like this in mail.
+  Object.assign(mock.bodies.trip!, { html: false, text: "Hi!\r\n\r\nLunch?\r\nSam\r\n" });
+  await user.click(await message(/เชียงใหม่/));
+  await user.click(await button("Reply"));
+  const form = within(await screen.findByRole("dialog", { name: "Reply" }));
+  expect(asText(form.getByLabelText("Message").innerHTML)).toMatch(/ wrote:\n> Hi!\n> ?\n> Lunch\?\n> Sam\n*$/);
+});
+
 test("a message is forwarded with its files", async () => {
   const { mock, calls, user } = open();
   await user.click(await message(/เชียงใหม่/));

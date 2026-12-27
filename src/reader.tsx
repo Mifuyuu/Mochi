@@ -65,7 +65,8 @@ export function Reader({ account, own, message, sent, onRead, onChange, onWrite,
   const quoted = (links: boolean) => {
     const page = article.current?.querySelector("iframe")?.contentDocument;
     const text = body.data!.html ? (page ? shownText(page, links) : "") : body.data!.text;
-    return text.trim().replace(/(\r?\n\s*){3,}/g, "\n\n");
+    // For `^` below, \r and \n would be the ends of two lines.
+    return text.trim().replace(/\r\n/g, "\n").replace(/(\n\s*){3,}/g, "\n\n");
   };
   const subject = message.subject === "(no subject)" ? "" : message.subject;
   const reply = (everyone: boolean) =>
