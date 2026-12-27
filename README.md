@@ -1,57 +1,118 @@
+<div align="center">
+
+<img src="assets/icon.svg" width="88" alt="">
+
+# Mochi
+
+**A calm desktop app for Gmail.**<br>
+All your accounts in one window, without a browser tab.
+
+[![Latest version](https://img.shields.io/github/v/release/Mifuyuu/Mochi?label=version&color=e0a83e)](https://github.com/Mifuyuu/Mochi/releases/latest)
+[![Windows 11](https://img.shields.io/badge/Windows-11-5a3820)](#install)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-5a3820)](LICENSE)
+
+[Website](https://mochi-desktop.vercel.app) · [Install](#install) · [Features](#features) · [Privacy](#privacy) · [Build it](#build-it) · [Ask something](https://github.com/Mifuyuu/Mochi/issues)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.webp">
-  <img src="assets/readme/hero-light.webp" alt="Mochi with an inbox and an open newsletter, under the name and its egg-colored mascot">
+  <img src="assets/readme/hero-light.webp" alt="The Mochi window with an inbox and an open newsletter, and three mochi sitting on top of it">
 </picture>
 
-Mochi shows the mail of all your Gmail accounts in one window, without a browser tab. It is made with Tauri, Rust and React, and runs on Windows 11. A Mac version is planned but not tried yet.
+<sub>The mail in these pictures is made up. <a href="https://mochi-desktop.vercel.app">Try the window itself on the website</a>, on a computer.</sub>
 
-> Mochi is an early version, still in a trial. [Ask to join](https://mochi-desktop.vercel.app/#access), then get the [installer](https://github.com/Mifuyuu/Mochi/releases/latest).
+</div>
 
-## What it does
+## Install
 
-- **Several accounts.** Each signs in through Google in your browser, so Mochi never sees a password.
-- **Read, star, archive and delete.** The list changes at once, and what you move can be moved back with Undo.
-- **The folders of Gmail.** Inbox, Starred, Important, Sent, Archive, Spam and Trash. Mark messages as important, report spam, and bring back what does not belong there.
-- **Many at once.** Tick several messages, or press `Ctrl+A`, then mark them read, star, archive or delete them. Undo brings them all back. A right-click on a message offers the same.
-- **Verified senders.** A blue badge and the logo of the sender show when a certificate proves that the owner of the domain owns the logo too.
-- **Keys.** `Del` deletes, `E` archives, `S` stars, `I` marks as important, `J` reports spam, `U` marks read or unread, `R` replies, `F` forwards, `Ctrl+N` writes and `/` searches. They work with a Thai keyboard too.
-- **Search.** It works like the search in Gmail, with the same words such as `from:` and `has:attachment`, and offers the most useful ones as you write. Spam and Trash are left out unless you ask for them with `in:spam` or `in:trash`.
-- **New mail by itself.** Mochi looks every minute and notifies you for the accounts you choose. It goes on when you close the window: its icon near the clock opens it again, and quits it with a right-click. In Settings you can let it start with the computer.
-- **Updates.** Mochi looks for a newer version once a day, and installs it while its window is closed or when you press the button. You can turn that off in Settings, and check by hand there. Only installers signed by the developer are accepted.
-- **Files.** Save what you receive, and send up to 25 MB.
-- **Light and dark.** It follows your system unless you choose one in Settings, and a wave of soft light brings the change.
+1. **[Ask to join](https://mochi-desktop.vercel.app/#access).** Mochi is still in a trial, as Google lets at most 100 people sign in to an app that it has not reviewed.
+2. **[Download the installer](https://github.com/Mifuyuu/Mochi/releases/latest)** and open it. It needs no administrator. Windows may say that it does not know the publisher: choose **More info**, then **Run anyway**.
+3. **Add your account.** You sign in through Google in your browser, so Mochi never sees a password. Google first shows a warning, for the same reason as above.
 
-### Write while you read
+After that, Mochi keeps itself up to date. It runs on Windows 11. A Mac version is planned but not tried yet.
 
-New messages, replies and forwarded mail open in a panel that stays while you look at other mail. Write with bold, italic, underline, lists, quotes and links. If you close Mochi halfway, your text is still there the next time.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/write-dark.webp">
-  <img src="assets/readme/write-light.webp" alt="A reply with an attached file, written next to the inbox">
-</picture>
-
-### Meet Mochi
-
-Mochi watches your pointer, squeaks when you poke it, and takes a nap when you have read everything. If you prefer to work alone, you can hide it in Settings.
+## Features
 
 <table>
-  <tr>
-    <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="assets/readme/nap-dark.webp">
-        <img src="assets/readme/nap-light.webp" alt="Mochi asleep next to an inbox where everything is read">
-      </picture>
-    </td>
-    <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="assets/readme/settings-dark.webp">
-        <img src="assets/readme/settings-light.webp" alt="Settings for notifications and accounts">
-      </picture>
-    </td>
-  </tr>
+<tr>
+  <td width="50%" valign="top">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/search-dark.webp">
+      <img src="assets/readme/search-light.webp" alt="The search with its words, such as from: and has:attachment">
+    </picture>
+    <p><b>Search like in Gmail</b><br>The same words work, such as <code>from:</code> and <code>has:attachment</code>. The most useful ones are offered as you write.</p>
+  </td>
+  <td width="50%" valign="top">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/write-dark.webp">
+      <img src="assets/readme/write-light.webp" alt="A reply with bold text, a list and a file">
+    </picture>
+    <p><b>Write while you read</b><br>A message stays open in its own panel while you look at other mail. Close Mochi halfway, and your text is still there the next time.</p>
+  </td>
+</tr>
+<tr>
+  <td width="50%" valign="top">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/many-dark.webp">
+      <img src="assets/readme/many-light.webp" alt="Four messages selected, with buttons to star, archive or delete them">
+    </picture>
+    <p><b>Many at once</b><br>Tick some, or press <kbd>Ctrl</kbd> <kbd>A</kbd>, and archive, star or delete them together. Undo brings them all back.</p>
+  </td>
+  <td width="50%" valign="top">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/verified-dark.webp">
+      <img src="assets/readme/verified-light.webp" alt="A sender with a blue badge and its logo">
+    </picture>
+    <p><b>Know who wrote</b><br>A blue badge and a logo show when a certificate proves that the sender owns both the domain and the logo. Mochi warns about senders that Gmail could not confirm.</p>
+  </td>
+</tr>
+<tr>
+  <td width="50%" valign="top">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/themes-dark.webp">
+      <img src="assets/readme/themes-light.webp" alt="The window, half in light and half in dark">
+    </picture>
+    <p><b>Light and dark</b><br>Follows your system, or what you choose in Settings. A wave of soft light brings the change.</p>
+  </td>
+  <td width="50%" valign="top">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/nap-dark.webp">
+      <img src="assets/readme/nap-light.webp" alt="Mochi asleep under the words: You are all caught up">
+    </picture>
+    <p><b>Meet Mochi</b><br>It watches your pointer, squeaks when you poke it, and takes a nap when you have read everything. You can hide it in Settings.</p>
+  </td>
+</tr>
 </table>
 
-The mail in these pictures is made up.
+And also:
+
+- **Several accounts**, each with the folders of Gmail: Inbox, Starred, Important, Sent, Archive, Spam and Trash.
+- **No waiting.** The list changes the moment you press, and what you move can be moved back with Undo.
+- **New mail by itself.** Mochi looks every minute and notifies you for the accounts you choose, also while its window is closed. Its icon near the clock opens it again. It can start with the computer.
+- **Files.** Save what you receive, and send up to 25 MB.
+- **Text with style.** Bold, italic, underline, lists, quotes and links.
+- **Updates** once a day, installed while the window is closed. Only installers signed by the developer are accepted, and you can turn this off.
+
+### Keys
+
+They work with a Thai keyboard too. A right-click on a message offers what sorts it.
+
+| Read | | Sort | | Write | |
+| --- | --- | --- | --- | --- | --- |
+| Search | <kbd>/</kbd> | Archive | <kbd>E</kbd> | New message | <kbd>Ctrl</kbd> <kbd>N</kbd> |
+| Read or unread | <kbd>U</kbd> | Delete | <kbd>Del</kbd> | Reply | <kbd>R</kbd> |
+| Select all | <kbd>Ctrl</kbd> <kbd>A</kbd> | Star | <kbd>S</kbd> | Forward | <kbd>F</kbd> |
+| Select none | <kbd>Esc</kbd> | Important | <kbd>I</kbd> | Link | <kbd>Ctrl</kbd> <kbd>K</kbd> |
+| | | Report spam | <kbd>J</kbd> | | |
+
+### Not there yet
+
+- Messages of one conversation shown together
+- One inbox for all accounts
+- Your own labels
+- Signatures, and colors or pictures in the text you write
+- Addresses offered as you write them
+- Sending later, or taking back what you just sent
+- Whole messages without internet: only the lists are kept
 
 ## Privacy
 
@@ -66,7 +127,7 @@ The whole of it is in the [privacy policy](PRIVACY.md).
 
 ## Build it
 
-You need [Node.js](https://nodejs.org) 22.12 or newer, [Rust](https://rustup.rs) 1.89 or newer, and the [things Tauri needs](https://tauri.app/start/prerequisites/).
+You need [Node.js](https://nodejs.org) 22.12 or newer, [Rust](https://rustup.rs) 1.89 or newer, and the [things Tauri needs](https://tauri.app/start/prerequisites/). Mochi is made with Tauri, Rust and React.
 
 ### 1. Get a Google client
 
@@ -88,10 +149,6 @@ npx tauri build --bundles nsis
 
 Run the installer in `src-tauri/target/release/bundle/nsis`. It needs no administrator, and puts Mochi in the Start menu. It is not signed, so Windows may warn about an unknown publisher on another computer. A newer one keeps your accounts and mail; the uninstaller asks whether to delete them.
 
-### Release a version
-
-For the developer: raise `version` in `package.json` and `src-tauri/Cargo.toml`, then run `npm run release -- --draft`. It signs the installer with the key in `~/.tauri/mochi.key` and puts it in a [draft release](https://github.com/Mifuyuu/Mochi/releases). Publishing that draft offers the update to everyone. To build a Mochi of your own that does not take these updates, remove `plugins.updater.endpoints` in `tauri.conf.json`.
-
 ### Hide your address from senders
 
 With a free Cloudflare account, `npm run worker` sets up a small Worker of your own that fetches pictures for you. Cloudflare can then see which pictures you load, and senders see the name of your `workers.dev` address.
@@ -106,16 +163,22 @@ With a free Cloudflare account, `npm run worker` sets up a small Worker of your 
 | `npm test` | Tests the interface and the Worker |
 | `cargo test` in `src-tauri` | Tests everything behind it, against a made-up Google |
 
-## Not there yet
+<details>
+<summary><b>Release a version</b>, for the developer</summary>
+<br>
 
-Signatures, and colors or pictures in the text you write.
+Raise `version` in `package.json` and `src-tauri/Cargo.toml`, then run `npm run release -- --draft`. It signs the installer with the key in `~/.tauri/mochi.key` and puts it in a [draft release](https://github.com/Mifuyuu/Mochi/releases). Publishing that draft offers the update to everyone. To build a Mochi of your own that does not take these updates, remove `plugins.updater.endpoints` in `tauri.conf.json`.
 
----
+</details>
 
-[Terms of use](TERMS.md) · [License](LICENSE) · [Report a security problem](SECURITY.md)
+Found a bug, or have an idea? [Open an issue](https://github.com/Mifuyuu/Mochi/issues), without anything private in it. For a security problem, [write in private](SECURITY.md).
+
+## License
 
 Copyright (c) 2026 Mifuyuu. Mochi is free software: you may use, change and share it under the [GNU General Public License, version 3](LICENSE). If you share a changed Mochi, share its source code under the same license. It comes without any warranty.
 
 The license covers the code. It gives no right to the name Mochi, its logo or its mascot as the mark of another product, so give yours its own.
 
 Mochi is not made or endorsed by Google. Gmail is a trademark of Google LLC.
+
+[License](LICENSE) · [Privacy policy](PRIVACY.md) · [Terms of use](TERMS.md) · [Security](SECURITY.md)
