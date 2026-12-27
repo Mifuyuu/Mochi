@@ -4,6 +4,9 @@
 @import "@fontsource-variable/geist";
 @import "./sweep.css";
 
+/* It has styles of its own, and a built copy of this app. */
+@source not "../website";
+
 /* The theme is that of the window, which Rust sets. */
 @custom-variant dark (@media (prefers-color-scheme: dark));
 

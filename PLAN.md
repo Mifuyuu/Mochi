@@ -271,7 +271,7 @@ Phases A to D are complete on Windows 11, first with CPUI and since 2026-12-24 w
 
 Working on it:
 - Run with `npx tauri dev`. Build with `npx tauri build --no-bundle`, which writes `src-tauri/target/release/mochi.exe`, or with `--bundles nsis` for the installer too. A running `mochi.exe` must be quit first, from its icon near the clock.
-- `npm run dev -- --mode mock` shows the interface with made-up mail at http://localhost:1420, in any browser. `#welcome` shows it without an account and `#read` with everything read. `npm run demo` builds the same interface with the mail of `src/demo.ts` into `../Mochi-Website/public/demo`, for people to try on the website. Run it again when the interface has changed.
+- `npm run dev -- --mode mock` shows the interface with made-up mail at http://localhost:1420, in any browser. `#welcome` shows it without an account and `#read` with everything read. `npm run demo` builds the same interface with the mail of `src/demo.ts` into `website/public/demo`, for people to try on the website. Run it again when the interface has changed.
 - Test with `npm test` (48 tests) and, in `src-tauri`, `cargo test` (47 tests, and two that need `-- --ignored`: one shows a real notification, one asks the internet for real logos). All pass; `cargo fmt --check`, `cargo clippy` and `tsc` are clean.
 - The CPUI version is in `backup/cpui-2026-12-24`, with its program.
 - GitHub checks the libraries in `package-lock.json` and `Cargo.lock` against known vulnerabilities (Dependabot alerts, on since 2026-12-24). It only warns, and changes nothing by itself.
@@ -338,7 +338,7 @@ Measured on 2026-12-24 (Windows 11, release build):
 - Startup, once each: saved messages show after 0.7 s, and Gmail has answered after 3.5 s.
 - Opening a message is not measured yet.
 
-For other people to use it (`PRIVACY.md`, `TERMS.md`, `LICENSE` and `SECURITY.md` are there since 2026-12-24; all rights are reserved, as the user chose). The public copies are at https://mochi-desktop.vercel.app, from the public repository `Mifuyuu/Mochi-Website`, which Vercel publishes at each push. The website, not the program, uses Vercel Web Analytics and Speed Insights, as the user chose on 2026-12-24. Keep the privacy policy true when something about data changes, in both places. Still missing:
+For other people to use it (`PRIVACY.md`, `TERMS.md`, `LICENSE` and `SECURITY.md` are there since 2026-12-24; all rights are reserved, as the user chose). The public copies are at https://mochi-desktop.vercel.app, from `website/`, which has a README of its own. It was in the public repository `Mifuyuu/Mochi-Website` until 2026-12-27; that one keeps the installers, as installed copies of Mochi look for updates there, so never delete it or make it private. The website, not the program, uses Vercel Web Analytics and Speed Insights, as the user chose on 2026-12-24. Keep the privacy policy true when something about data changes, in both places. Still missing:
 - A signature for the installer that Windows knows. The one for updates does not count there.
 - Google's review, for more than 100 people.
 - Reports of security problems on GitHub, which need a public repository and “Private vulnerability reporting” turned on.

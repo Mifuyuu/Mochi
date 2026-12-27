@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "demo": "vite build --mode demo --base ./ --outDir ../Mochi-Website/public/demo --emptyOutDir && node -e \"fs.copyFileSync('src-tauri/licenses.txt', '../Mochi-Website/public/demo/licenses.txt')\"",
+    "demo": "vite build --mode demo --base ./ --outDir website/public/demo --emptyOutDir && node -e \"fs.copyFileSync('src-tauri/licenses.txt', 'website/public/demo/licenses.txt')\"",
     "test": "vitest run",
     "tauri": "tauri",
     "worker": "node worker/setup.mjs",

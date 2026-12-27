@@ -102,7 +102,7 @@ With a free Cloudflare account, `npm run worker` sets up a small Worker of your 
 | --- | --- |
 | `npx tauri dev` | Runs Mochi and follows your changes |
 | `npm run dev -- --mode mock` | Shows the interface in a browser with made-up mail |
-| `npm run demo` | Puts the interface, with the made-up mail of `src/demo.ts`, into the website next to this folder |
+| `npm run demo` | Puts the interface, with the made-up mail of `src/demo.ts`, into the website, in `website/` |
 | `npm test` | Tests the interface and the Worker |
 | `cargo test` in `src-tauri` | Tests everything behind it, against a made-up Google |
 
