@@ -15,7 +15,7 @@ Mochi shows the mail of all your Gmail accounts in one window, without a browser
 - **Many at once.** Tick several messages, or press `Ctrl+A`, then mark them read, star, archive or delete them. Undo brings them all back. A right-click on a message offers the same.
 - **Verified senders.** A blue badge and the logo of the sender show when a certificate proves that the owner of the domain owns the logo too.
 - **Keys.** `Del` deletes, `E` archives, `S` stars, `I` marks as important, `J` reports spam, `U` marks read or unread, `R` replies, `F` forwards, `Ctrl+N` writes and `/` searches. They work with a Thai keyboard too.
-- **Search.** It works like the search in Gmail, with the same words such as `from:` and `has:attachment`.
+- **Search.** It works like the search in Gmail, with the same words such as `from:` and `has:attachment`, and offers the most useful ones as you write. Spam and Trash are left out unless you ask for them with `in:spam` or `in:trash`.
 - **New mail by itself.** Mochi looks every minute and notifies you for the accounts you choose. It goes on when you close the window: its icon near the clock opens it again, and quits it with a right-click. In Settings you can let it start with the computer.
 - **Updates.** Mochi looks for a newer version once a day, and installs it while its window is closed or when you press the button. You can turn that off in Settings, and check by hand there. Only installers signed by the developer are accepted.
 - **Files.** Save what you receive, and send up to 25 MB.

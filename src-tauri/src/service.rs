@@ -14,7 +14,8 @@ use crate::storage::Store;
 pub trait Server: Send + Sync {
     /// The newest messages of a folder, or those of `page`, the `next` of the page before.
     fn page(&self, email: &str, folder: Folder, page: Option<&str>) -> Result<Page, Error>;
-    /// The newest messages that Gmail finds in all mail but Spam and Trash, a page at a time too.
+    /// The newest messages that Gmail finds, a page at a time too. It leaves out Spam and Trash
+    /// unless the query names them.
     fn search(&self, email: &str, query: &str, page: Option<&str>) -> Result<Page, Error>;
     /// The ids of the newest messages in the inbox. Costs little, so it can be asked often.
     fn newest(&self, email: &str) -> Result<Vec<MessageId>, Error>;
@@ -107,6 +108,7 @@ impl Service {
         Ok(page)
     }
 
+    /// The window leaves out what was moved to Spam or Trash meanwhile.
     pub fn search(
         &self,
         account: AccountId,
@@ -116,8 +118,6 @@ impl Service {
         let start = Instant::now();
         let mut page = self.server.search(&self.email(account)?, query, next)?;
         self.update(account, &mut page, start);
-        page.messages
-            .retain(|message| !message.trashed && !message.spam);
         Ok(page)
     }
 

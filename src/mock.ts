@@ -112,9 +112,21 @@ export function start(changes: Partial<Mock> = {}): Mock {
       return { messages: all.slice(from, to), next: to < all.length ? String(to) : null };
     },
     search: ({ account, query }: { account: number; query: string }): Page => {
-      const all = [...mock.mail.inbox, ...(mock.mail.sent ?? [])].filter((m) => (m.account ?? account) === account && !m.trashed && !m.spam);
-      const words = (m: Message) => `${m.from} ${m.subject} ${m.preview}`.toLowerCase();
-      return { messages: all.filter((m) => words(m).includes(query.toLowerCase())), next: null };
+      const everywhere = /in:(spam|trash)/i.test(query);
+      const all = [...mock.mail.inbox, ...(mock.mail.sent ?? [])].filter((m) => (m.account ?? account) === account && (everywhere || (!m.trashed && !m.spam)));
+      // Only what the search offers, of all that Gmail knows.
+      const has = (m: Message, word: string) => {
+        const [, name, value = ""] = /^(from|to|subject|newer_than):(.*)$/.exec(word) ?? [];
+        if (name === "newer_than") return m.received > now - parseInt(value) * 24 * HOUR;
+        if (name) return m[name as "from" | "to" | "subject"].toLowerCase().includes(value);
+        if (word === "has:attachment") return !!mock.bodies[m.id]?.files.length;
+        if (word === "is:unread") return m.unread;
+        if (word === "in:spam") return m.spam && !m.trashed;
+        if (word === "in:trash") return m.trashed;
+        return `${m.from} ${m.subject} ${m.preview}`.toLowerCase().includes(word);
+      };
+      const words = query.toLowerCase().split(/\s+/);
+      return { messages: all.filter((m) => words.every((word) => has(m, word))), next: null };
     },
     body: ({ id }) => mock.bodies[id] ?? { html: false, text: "Nothing new here.", pictures: [], files: [], replyTo: "", cc: "" },
     brand: ({ domain }) => mock.brands[domain] ?? null,

@@ -10,6 +10,7 @@ import { App } from "./app";
 import { type Mock, start } from "./mock";
 import { queries } from "./queries";
 import { asText } from "./rich-text";
+import { asksFor } from "./search";
 import { melt, squeak } from "./sound";
 
 vi.mock("./sound", () => ({ melt: vi.fn(), squeak: vi.fn() }));
@@ -453,7 +454,7 @@ test("several messages are selected and changed at once", async () => {
   await screen.findByText("2 selected");
   expect(calls("body")).toEqual([]);
   // Keys do nothing while the user writes.
-  await user.type(screen.getByRole("textbox", { name: "Search mail" }), "e{Delete}{Escape}");
+  await user.type(screen.getByRole("combobox", { name: "Search mail" }), "e{Delete}{Escape}");
   screen.getByRole("listbox").focus();
   await user.keyboard("{Delete}");
   await screen.findByText("2 messages moved to Trash");
@@ -558,7 +559,7 @@ test("undoing puts back what each message was", async () => {
   const { mock, calls, user } = open();
   await message(/Your bill/);
   mock.mail.inbox[1]!.inbox = false;
-  await user.type(screen.getByRole("textbox", { name: "Search mail" }), "example{Enter}");
+  await user.type(screen.getByRole("combobox", { name: "Search mail" }), "example{Enter}");
   await screen.findByRole("heading", { name: "Search" });
   await user.click(await screen.findByRole("checkbox", { name: "Select all" }));
   mock.failing.change = { signedOut: false, message: "No connection" };
@@ -724,7 +725,7 @@ test("files are sent, and have to be chosen again after a restart", async () => 
 test("mail is searched, and the folder comes back afterwards", async () => {
   const { calls, user } = open();
   await message(/Your bill/);
-  const search = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Search mail" });
+  const search = () => screen.getByRole<HTMLInputElement>("combobox", { name: "Search mail" });
   await user.type(search(), " bakery {Enter}");
   await screen.findByRole("heading", { name: "Search" });
   expect(document.activeElement).toBe(search());
@@ -750,6 +751,67 @@ test("mail is searched, and the folder comes back afterwards", async () => {
   await user.click(await button(/^Starred/));
   await screen.findByRole("heading", { name: "Starred" });
   expect(search().value).toBe("");
+});
+
+test("the search offers what Gmail knows, by pointer and by keys", async () => {
+  const { calls, user } = open();
+  await message(/Your bill/);
+  const search = screen.getByRole<HTMLInputElement>("combobox", { name: "Search mail" });
+  const hints = () => screen.queryByRole("listbox", { name: "Search hints" });
+  await user.click(search);
+  await user.click(within(hints()!).getByRole("option", { name: /With a file/ }));
+  expect(search.value).toBe("has:attachment ");
+  expect(document.activeElement).toBe(search);
+  expect(within(hints()!).queryByRole("option", { name: /With a file/ })).toBeNull();
+
+  // It goes on from what is written, and Enter searches unless a hint is chosen.
+  await user.keyboard("FR{ArrowDown}{Enter}");
+  expect(search.value).toBe("has:attachment from:");
+  expect(hints()).toBeNull();
+  await user.keyboard("mali{Enter}");
+  await screen.findByRole("heading", { name: "Search" });
+  await message(/เชียงใหม่/);
+  expect(calls("search")).toEqual([{ account: 1, query: "has:attachment from:mali", next: null }]);
+
+  // Escape closes the hints before it empties the search.
+  await user.keyboard(" ");
+  expect(hints()).not.toBeNull();
+  await user.keyboard("{Escape}");
+  expect(hints()).toBeNull();
+  expect(search.value).toBe("has:attachment from:mali ");
+  await user.keyboard("{Escape}");
+  expect(search.value).toBe("");
+  await user.keyboard("{ArrowUp}{ArrowUp}{Enter}");
+  expect(search.value).toBe("in:trash ");
+  await user.click(await button("Refresh"));
+  expect(hints()).toBeNull();
+});
+
+test("Spam and Trash are searched only when asked for", async () => {
+  const { mock, user } = open();
+  await message(/Your bill/);
+  Object.assign(mock.mail.inbox[1]!, { spam: true, inbox: false });
+  Object.assign(mock.mail.inbox[2]!, { trashed: true, inbox: false });
+  const search = screen.getByRole("combobox", { name: "Search mail" });
+  const find = async (query: string) => {
+    await user.clear(search);
+    await user.type(search, `${query}{Enter}`);
+  };
+  await find("bill");
+  await screen.findByText("Nothing found for “bill”");
+  await find("in:trash");
+  await message(/Your bill/);
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+  await find("in:spam");
+  await user.click(await message(/Three new mochi/));
+  // What is deleted leaves Spam.
+  await user.click(await tool("Delete"));
+  await screen.findByText("Nothing found for “in:spam”");
+
+  expect(asksFor("trash", "bill (IN:Trash OR is:unread)")).toBe(true);
+  expect(asksFor("spam", "in:anywhere bill")).toBe(true);
+  expect(asksFor("spam", "in:trash")).toBe(false);
+  expect(asksFor("spam", "-in:spam plugin:spam in:spammers")).toBe(false);
 });
 
 test("Mochi sleeps when all is read, wakes when poked, and can be hidden", async () => {

@@ -20,7 +20,7 @@ import { Mochi } from "./mochi";
 import { brandOf, newer, updates } from "./queries";
 import { Reader } from "./reader";
 import { asHtml } from "./rich-text";
-import { Search } from "./search";
+import { asksFor, Search } from "./search";
 import { Settings } from "./settings";
 import { useShortcuts } from "./shortcuts";
 import { FOLDERS, Sidebar } from "./sidebar";
@@ -173,7 +173,7 @@ function Mail(props: {
   const compose = () => write({ title: "New message", to: "", cc: "", bcc: "", subject: "", text: "", answers: null });
   useShortcuts({ "ctrl+n": compose });
   // Going to another folder or account closes the message.
-  const open = opened?.place === place && isIn(at, opened.message) ? opened.message : null;
+  const open = opened?.place === place && isIn(at, opened.message, query) ? opened.message : null;
   const key = ["list", account, at, query];
   const list = useInfiniteQuery<api.Page, api.Problem, Pages, unknown[], string | null>({
     queryKey: key,
@@ -191,7 +191,7 @@ function Mail(props: {
   });
   const pages = list.data?.pages;
   const kept = query ? undefined : saved.data?.filter((message) => isIn(folder, message));
-  const messages = pages ? shown(pages, at) : kept?.length ? kept : undefined;
+  const messages = pages ? shown(pages, at, query) : kept?.length ? kept : undefined;
 
   // As they are listed, not when one is opened: its sender could tell. Those of spam are not asked for.
   const domains = [...new Set(messages?.map((one) => (!one.spam && one.domain) || ""))].join(" ");
@@ -434,7 +434,9 @@ function undone({ account, messages, change }: Changing): Changing[] {
 }
 
 /** One that lost its star stays in Starred until a refresh, so that it can get it back. So in Important. */
-function isIn(folder: Place, message: api.Message): boolean {
+function isIn(folder: Place, message: api.Message, query = ""): boolean {
+  if (folder === "search" && message.trashed) return asksFor("trash", query);
+  if (folder === "search" && message.spam) return asksFor("spam", query);
   if (folder === "trash") return message.trashed;
   if (folder === "spam") return message.spam && !message.trashed;
   if (message.trashed || message.spam) return false;
@@ -449,10 +451,10 @@ function brings(change: api.Change, folder: Place): boolean {
 }
 
 /** New mail moves messages from one page to the next, so one can be in two. */
-function shown(pages: api.Page[], folder: Place): api.Message[] {
+function shown(pages: api.Page[], folder: Place, query = ""): api.Message[] {
   const all = pages.flatMap((page) => page.messages);
   const distinct = [...new Map(all.map((message) => [message.id, message])).values()];
-  return distinct.filter((message) => isIn(folder, message)).sort((a, b) => b.received - a.received);
+  return distinct.filter((message) => isIn(folder, message, query)).sort((a, b) => b.received - a.received);
 }
 
 /** Changes messages in a folder, and adds those that the change brings there. */
