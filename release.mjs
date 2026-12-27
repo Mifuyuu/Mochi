@@ -8,7 +8,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
-const REPO = "Mifuyuu/Mochi-Website";
+const REPO = "Mifuyuu/Mochi";
 // Never in the repository. Without it, copies that are installed can never be updated again.
 const KEY = join(homedir(), ".tauri", "mochi.key");
 // Neither is this. `build.rs` puts it in the program, so that people can sign in.
@@ -46,5 +46,7 @@ const update = {
 };
 writeFileSync(latest, JSON.stringify(update, null, 2));
 if (process.argv.includes("--draft")) {
-  run("gh", "release", "create", `v${version}`, "--repo", REPO, "--draft", "--title", `Mochi ${version}`, "--notes", "", installer, latest);
+  // The tag marks the source that this was built from, as the license asks for.
+  const source = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  run("gh", "release", "create", `v${version}`, "--repo", REPO, "--target", source, "--draft", "--title", `Mochi ${version}`, "--notes", "", installer, latest);
 }

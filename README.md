@@ -90,7 +90,7 @@ Run the installer in `src-tauri/target/release/bundle/nsis`. It needs no adminis
 
 ### Release a version
 
-For the developer: raise `version` in `package.json` and `src-tauri/Cargo.toml`, then run `npm run release -- --draft`. It signs the installer with the key in `~/.tauri/mochi.key` and puts it in a draft release of [Mochi-Website](https://github.com/Mifuyuu/Mochi-Website/releases). Publishing that draft offers the update to everyone. To build a Mochi of your own that does not take these updates, remove `plugins.updater.endpoints` in `tauri.conf.json`.
+For the developer: raise `version` in `package.json` and `src-tauri/Cargo.toml`, then run `npm run release -- --draft`. It signs the installer with the key in `~/.tauri/mochi.key` and puts it in a [draft release](https://github.com/Mifuyuu/Mochi/releases). Publishing that draft offers the update to everyone. To build a Mochi of your own that does not take these updates, remove `plugins.updater.endpoints` in `tauri.conf.json`.
 
 ### Hide your address from senders
 

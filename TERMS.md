@@ -13,4 +13,4 @@ These terms apply from 27 December 2026. By using the Mochi that the developer o
 
 Mochi is not made or endorsed by Google. Gmail is a trademark of Google LLC.
 
-Questions: [open an issue](https://github.com/Mifuyuu/Mochi-Website/issues). Everyone can read issues there.
+Questions: [open an issue](https://github.com/Mifuyuu/Mochi/issues). Everyone can read issues there.

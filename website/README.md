@@ -8,6 +8,6 @@ The pages in `public/` are plain HTML, CSS and JavaScript, without a build. `the
 
 Every page loads Vercel Web Analytics and Speed Insights from `/_vercel/`, which is there only on Vercel. The privacy policy says what they collect.
 
-To ask something about Mochi, [open an issue](https://github.com/Mifuyuu/Mochi-Website/issues). Everyone can read it, so leave out anything private.
+To ask something about Mochi, [open an issue](https://github.com/Mifuyuu/Mochi/issues). Everyone can read it, so leave out anything private.
 
 Copyright (c) 2026 Mifuyuu, under the same [license](../LICENSE) as Mochi. The fonts have their own, next to them.

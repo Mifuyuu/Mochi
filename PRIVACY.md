@@ -62,7 +62,7 @@ Your mail in Gmail stays where it is.
 
 ## Your rights and questions
 
-The developer holds none of your mail, so requests to see, correct or delete it are done in Mochi or in your Google Account, as described above. For anything else, [open an issue](https://github.com/Mifuyuu/Mochi-Website/issues). Everyone can read issues there, so do not write anything private in them.
+The developer holds none of your mail, so requests to see, correct or delete it are done in Mochi or in your Google Account, as described above. For anything else, [open an issue](https://github.com/Mifuyuu/Mochi/issues). Everyone can read issues there, so do not write anything private in them.
 
 ## Changes
 
