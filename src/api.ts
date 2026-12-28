@@ -9,7 +9,7 @@ export type Account = {
   picture: string;
   /** Whether new mail may show a notification. */
   notify: boolean;
-  /** Whether AI apps may see it, once they may use mail at all. */
+  /** Whether AI apps may see it, once they may read mail at all. */
   ai: boolean;
   /** What goes under new messages, as HTML from the editor, or empty. */
   signature: string;
@@ -130,18 +130,11 @@ export const setAccountNotify = (account: number, notify: boolean) =>
 export const setSignature = (account: number, signature: string) =>
   invoke("set_signature", { account, signature });
 export const setAccountAi = (account: number, ai: boolean) => invoke("set_account_ai", { account, ai });
-/** A message that an AI app wrote for the user to send, as plain text. */
-export type AiDraft = Pick<Draft, "to" | "cc" | "subject" | "text" | "answers"> & { id: number; account: number };
-/** Oldest first. */
-export const aiDrafts = () => invoke<AiDraft[]>("ai_drafts");
-export const deleteAiDraft = (id: number) => invoke("delete_ai_draft", { id });
-/** What AI apps may do with the mail. Each includes those before it. */
-export type Access = "off" | "read" | "sort" | "send";
 /** A key for an AI app. Of the key itself only the last letters are known, as `hint`. */
 export type Key = { id: number; name: string; hint: string; made: number; used: number | null };
-/** With the keys that such apps have, and the program that they start. */
-export const ai = () => invoke<{ access: Access; keys: Key[]; program: string }>("ai");
-export const setAi = (access: Access) => invoke("set_ai", { access });
+/** Whether AI apps may read mail, with the keys they have, and the program that they start. */
+export const ai = () => invoke<{ on: boolean; keys: Key[]; program: string }>("ai");
+export const setAi = (on: boolean) => invoke("set_ai", { on });
 /** Gives the key, which cannot be seen again. */
 export const makeAiKey = (name: string) => invoke<string>("make_ai_key", { name });
 /** The app that has it gets nothing more. */

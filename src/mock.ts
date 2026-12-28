@@ -1,6 +1,6 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
-import type { Access, Account, AiDraft, Body, Brand, Folder, Key, Message, Page, Problem, Theme } from "./api";
+import type { Account, Body, Brand, Folder, Key, Message, Page, Problem, Theme } from "./api";
 
 type Mail = Message & { account?: number };
 
@@ -19,9 +19,8 @@ export type Mock = {
   pictures: boolean;
   theme: Theme;
   updates: boolean;
-  ai: Access;
+  ai: boolean;
   aiKeys: Key[];
-  aiDrafts: AiDraft[];
   /** The version to update to, if any. */
   newer: string | null;
   draft: string | null;
@@ -94,9 +93,8 @@ export function start(changes: Partial<Mock> = {}): Mock {
     pictures: false,
     theme: "system",
     updates: true,
-    ai: "off",
+    ai: false,
     aiKeys: [],
-    aiDrafts: [],
     newer: null,
     draft: null,
     failing: {},
@@ -182,16 +180,12 @@ export function start(changes: Partial<Mock> = {}): Mock {
     set_account_ai: ({ account, ai }) => {
       mock.accounts = mock.accounts.map((one) => (one.id === account ? { ...one, ai } : one));
     },
-    ai_drafts: () => mock.aiDrafts,
-    delete_ai_draft: ({ id }) => {
-      mock.aiDrafts = mock.aiDrafts.filter((draft) => draft.id !== id);
-    },
     set_signature: ({ account, signature }) => {
       mock.accounts = mock.accounts.map((one) => (one.id === account ? { ...one, signature } : one));
     },
-    ai: () => ({ access: mock.ai, keys: mock.aiKeys, program: "C:\\Users\\Sam\\AppData\\Local\\Mochi\\mochi.exe" }),
-    set_ai: ({ access }) => {
-      mock.ai = access;
+    ai: () => ({ on: mock.ai, keys: mock.aiKeys, program: "C:\\Users\\Sam\\AppData\\Local\\Mochi\\mochi.exe" }),
+    set_ai: ({ on }) => {
+      mock.ai = on;
     },
     make_ai_key: ({ name }) => {
       const id = (mock.aiKeys.at(-1)?.id ?? 0) + 1;

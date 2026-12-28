@@ -372,11 +372,11 @@ test("what is changed elsewhere shows by itself", async () => {
 test("AI apps get the mail only when allowed, and are told how to connect", async () => {
   const { mock, user } = open();
   await user.click(await button("Settings"));
-  const choice = async (name: string) => within(await screen.findByRole("radiogroup", { name: "Let AI apps use your mail" })).getByRole<HTMLInputElement>("radio", { name });
-  await waitFor(async () => expect((await choice("Off")).checked).toBe(true));
+  const reading = () => screen.findByRole("switch", { name: "Let AI apps read your mail" });
+  await waitFor(async () => expect((await reading()).hasAttribute("disabled")).toBe(false));
   expect(screen.queryByRole("button", { name: "Copy command" })).toBeNull();
-  await user.click(await choice("Read"));
-  await waitFor(() => expect(mock.ai).toBe("read"));
+  await user.click(await reading());
+  await waitFor(() => expect(mock.ai).toBe(true));
   const make = async (name: string) => {
     await user.click(await button("New key"));
     await user.type(await screen.findByRole("textbox", { name: "Name of the key" }), `${name}{Enter}`);
@@ -398,9 +398,9 @@ test("AI apps get the mail only when allowed, and are told how to connect", asyn
   await user.click(await button("Delete"));
   await waitFor(() => expect(screen.queryByRole("row", { name: /^Claude Code/ })).toBeNull());
   expect(mock.aiKeys.map(({ name }) => name)).toEqual(["Cursor"]);
-  await waitFor(async () => expect((await choice("Off")).disabled).toBe(false));
-  await user.click(await choice("Off"));
-  await waitFor(() => expect(mock.ai).toBe("off"));
+  await waitFor(async () => expect((await reading()).hasAttribute("disabled")).toBe(false));
+  await user.click(await reading());
+  await waitFor(() => expect(mock.ai).toBe(false));
   expect(screen.queryByRole("button", { name: "Copy command" })).toBeNull();
 });
 
@@ -409,55 +409,13 @@ test("an account can be hidden from AI apps, once they are allowed", async () =>
   await user.click(await button("Settings"));
   await button("Notify about work@example.com");
   expect(screen.queryByRole("button", { name: "Let AI apps see work@example.com" })).toBeNull();
-  await user.click(await screen.findByRole("radio", { name: "Read" }));
+  await user.click(await screen.findByRole("switch", { name: "Let AI apps read your mail" }));
   const robot = () => button("Let AI apps see work@example.com");
   await waitFor(async () => expect((await robot()).hasAttribute("disabled")).toBe(false));
   expect((await robot()).getAttribute("aria-pressed")).toBe("true");
   await user.click(await robot());
   await waitFor(() => expect(mock.accounts.map(({ ai }) => ai)).toEqual([true, false]));
   expect((await robot()).getAttribute("aria-pressed")).toBe("false");
-});
-
-test("AI apps send by themselves only after a question", async () => {
-  const { mock, user } = open({ ai: "sort" });
-  await user.click(await button("Settings"));
-  const choice = (name: string) => screen.findByRole<HTMLInputElement>("radio", { name });
-  await waitFor(async () => expect((await choice("Sort")).checked).toBe(true));
-  await user.click(await choice("Send"));
-  await user.click(await button("Cancel"));
-  expect(mock.ai).toBe("sort");
-  expect((await choice("Sort")).checked).toBe(true);
-  await user.click(await choice("Send"));
-  await user.click(await button("Let them send"));
-  await waitFor(() => expect(mock.ai).toBe("send"));
-});
-
-test("what an AI app wrote waits until the user opens it, and is sent only by them", async () => {
-  const draft = { to: "mali@example.com", cc: "", subject: "Re: Trip", text: "Yes <b>please</b>", answers: "trip" };
-  const { mock, calls, user } = open({
-    aiDrafts: [
-      { ...draft, id: 1, account: 2 },
-      { ...draft, id: 2, account: 1, subject: "Second" },
-    ],
-  });
-  mock.accounts = mock.accounts.map((one) => ({ ...one, signature: `<b>Sign ${one.id}</b>` }));
-  const waiting = () => button(/^Written for you/);
-  expect((await waiting()).textContent).toBe("Written for you2");
-  expect(screen.queryByRole("dialog")).toBeNull();
-  await user.click(await waiting());
-  const dialog = await screen.findByRole("dialog", { name: "Reply" });
-  within(dialog).getByText("from work@example.com");
-  // Its tags are only text.
-  expect(asText(screen.getByLabelText("Message").innerHTML)).toMatch(/^Yes <b>please<\/b>\n/);
-  await waitFor(() => expect(mock.aiDrafts.map(({ id }) => id)).toEqual([2]));
-  // Kept as the message being written, so that closing the window does not lose it.
-  expect(mock.draft).toContain("Re: Trip");
-  // The next one waits for this one.
-  await user.click(await waiting());
-  expect(mock.aiDrafts).toHaveLength(1);
-  expect(calls("send")).toEqual([]);
-  await user.click(await button("Discard"));
-  await screen.findByRole("alertdialog", { name: "Discard this message?" });
 });
 
 test("archived and deleted messages leave the list, and can come back", async () => {

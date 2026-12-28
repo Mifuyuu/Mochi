@@ -58,11 +58,9 @@ export const loadDraft = async () => {
   current = await api.draft();
   return true;
 };
-/** Resolves once it is saved, or could not be. */
-export const keep = (draft: Writing) => {
+const keep = (draft: Writing) => {
   const files = draft.files.map((file) => ({ ...file, file: null }));
   save(JSON.stringify({ ...draft, files }));
-  return saving;
 };
 export const forget = () => save(null);
 export const kept = (): Writing | null => {

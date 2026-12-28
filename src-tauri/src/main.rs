@@ -26,9 +26,7 @@ use std::time::Duration;
 
 use brand::Brand;
 use gmail::Gmail;
-use mail::{
-    Account, AccountId, Body, Change, Draft, Error, Folder, Key, Message, MessageId, Page, Waiting,
-};
+use mail::{Account, AccountId, Body, Change, Draft, Error, Folder, Key, Message, MessageId, Page};
 use serde::Serialize;
 use service::Service;
 use storage::Store;
@@ -326,17 +324,6 @@ async fn set_account_ai(app: Shared<'_>, account: AccountId, ai: bool) -> Result
     blocking(app, move |_, service| service.set_ai(account, ai)).await
 }
 
-/// What AI apps wrote for the user to send, oldest first.
-#[tauri::command]
-async fn ai_drafts(app: Shared<'_>) -> Result<Vec<Waiting>, Error> {
-    blocking(app, |_, service| service.ai_drafts()).await
-}
-
-#[tauri::command]
-async fn delete_ai_draft(app: Shared<'_>, id: u32) -> Result<(), Error> {
-    blocking(app, move |_, service| service.remove_ai_draft(id)).await
-}
-
 #[tauri::command]
 async fn set_signature(
     app: Shared<'_>,
@@ -349,10 +336,10 @@ async fn set_signature(
     .await
 }
 
-/// What AI apps may do, the keys they have, and the program they start for it.
+/// Whether AI apps may read mail, the keys they have, and the program they start for it.
 #[derive(Serialize)]
 struct Ai {
-    access: String,
+    on: bool,
     keys: Vec<Key>,
     program: PathBuf,
 }
@@ -362,7 +349,7 @@ async fn ai(app: Shared<'_>) -> Result<Ai, Error> {
     blocking(app, |_, service| {
         let failed = |e| Error::Failed(format!("Mochi did not find its own program: {e}"));
         Ok(Ai {
-            access: service.setting(mcp::ACCESS)?.unwrap_or("off".into()),
+            on: mcp::allowed(service)?,
             keys: service.keys()?,
             program: std::env::current_exe().map_err(failed)?,
         })
@@ -371,11 +358,8 @@ async fn ai(app: Shared<'_>) -> Result<Ai, Error> {
 }
 
 #[tauri::command]
-async fn set_ai(app: Shared<'_>, access: String) -> Result<(), Error> {
-    blocking(app, move |_, service| {
-        service.save_setting(mcp::ACCESS, &access)
-    })
-    .await
+async fn set_ai(app: Shared<'_>, on: bool) -> Result<(), Error> {
+    blocking(app, move |_, service| mcp::allow(service, on)).await
 }
 
 /// Returns the key, which cannot be seen again.
@@ -496,8 +480,6 @@ fn main() {
             make_ai_key,
             delete_ai_key,
             set_account_ai,
-            ai_drafts,
-            delete_ai_draft,
             autostart,
             set_autostart,
             theme,

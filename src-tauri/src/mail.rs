@@ -23,26 +23,6 @@ pub struct Account {
     pub signature: String,
 }
 
-/// What an AI app wrote for the user to send. The first two are lists of addresses.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-pub struct Written {
-    pub to: String,
-    pub cc: String,
-    pub subject: String,
-    pub text: String,
-    /// The message it is a reply to.
-    pub answers: Option<MessageId>,
-}
-
-/// One that waits until the user opens it.
-#[derive(Debug, PartialEq, Serialize)]
-pub struct Waiting {
-    pub id: u32,
-    pub account: AccountId,
-    #[serde(flatten)]
-    pub written: Written,
-}
-
 /// A key for an AI app, without the key itself, which is not kept.
 #[derive(Serialize)]
 pub struct Key {

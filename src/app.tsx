@@ -14,7 +14,7 @@ import * as api from "./api";
 import google from "../assets/google.png";
 import { Button } from "./components/ui/button";
 import { TooltipProvider } from "./components/ui/tooltip";
-import { type Beginning, Composer, forget, keep, kept as keptDraft, loadDraft, type Writing } from "./composer";
+import { type Beginning, Composer, forget, kept as keptDraft, loadDraft, type Writing } from "./composer";
 import { MessageList } from "./message-list";
 import { Mochi } from "./mochi";
 import { brandOf, newer, updates } from "./queries";
@@ -175,24 +175,6 @@ function Mail(props: {
       const html = (signature && `${asHtml("\n")}<div>${signature}</div>`) + asHtml(text);
       setDraft({ files: [], ...others, account, html, start: html });
     }
-  };
-  // Apps write them in the meantime.
-  const waiting = useQuery<api.AiDraft[], api.Problem>({ queryKey: ["ai-drafts"], queryFn: api.aiDrafts, refetchInterval: 5000 });
-  const review = () => {
-    const next = waiting.data?.[0];
-    if (!next) return;
-    if (sender) return busy();
-    const { id, text, ...others } = next;
-    const signature = props.accounts.find((one) => one.id === next.account)?.signature;
-    const html = asHtml(text) + (signature ? `${asHtml("\n")}<div>${signature}</div>` : "");
-    // It began with nothing, so that it is discarded only after a question.
-    const draft: Writing = { ...others, title: next.answers ? "Reply" : "New message", bcc: "", files: [], html, start: "" };
-    setDraft(draft);
-    // Kept here before it goes there.
-    void keep(draft)
-      .then(() => api.deleteAiDraft(id))
-      .catch((problem: api.Problem) => toast.error(problem.message))
-      .then(() => client.invalidateQueries({ queryKey: ["ai-drafts"] }));
   };
   const compose = () => write({ title: "New message", to: "", cc: "", bcc: "", subject: "", text: "", answers: null });
   useShortcuts({ "ctrl+n": compose });
@@ -376,8 +358,6 @@ function Mail(props: {
         onAdd={() => props.onSignIn(null)}
         onCompose={compose}
         onSettings={() => setSettings(true)}
-        waiting={waiting.data?.length ?? 0}
-        onReview={review}
         newer={version.data ?? null}
         updating={updating.isPending}
         onUpdate={update}

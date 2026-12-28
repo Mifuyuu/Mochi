@@ -88,7 +88,7 @@ And also:
 - **Several accounts**, each with the folders of Gmail: Inbox, Starred, Important, Sent, Archive, Spam and Trash.
 - **No waiting.** The list changes the moment you press, and what you move can be moved back with Undo.
 - **New mail by itself.** Mochi looks every 10 seconds, also for what you read or moved on your phone, and notifies you for the accounts you choose, also while its window is closed. Its icon near the clock opens it again. It can start with the computer.
-- **Your AI can help.** Let Claude or another app that speaks MCP [read and sort your mail](#let-an-ai-app-help), if you want.
+- **Your AI can help.** Let Claude or another app that speaks MCP [read your mail](#let-an-ai-app-help), if you want.
 - **Files.** Save what you receive, and send up to 25 MB.
 - **Time to think again.** A message waits 5 seconds before it leaves, so you can take it back.
 - **People, as you write.** Mochi offers those you wrote to lately, and those who wrote to you.
@@ -109,22 +109,14 @@ They work with a Thai keyboard too. A right-click on a message offers what sorts
 
 ### Let an AI app help
 
-Under “AI apps” in Settings, choose **Read**, **Sort** or **Send**. It is off until you do. Then press **New key**, name it after the app, and connect the app: for Claude Code, copy the command and run it in a terminal; for others, such as Claude Desktop or Cursor, copy the settings into their list of MCP servers. The app starts Mochi's program by itself, also while Mochi is closed.
+Under “AI apps” in Settings, turn on **Let AI apps read your mail**. It is off until you do. Then press **New key**, name it after the app, and connect the app: for Claude Code, copy the command and run it in a terminal; for others, such as Claude Desktop or Cursor, copy the settings into their list of MCP servers. The app starts Mochi's program by itself, also while Mochi is closed.
 
 What you copy has the key in it, and an app without a key gets nothing. Keep it to yourself. Mochi shows a key only once, and lists when each was last used. Delete one to cut off its app.
 
-| | Read | Sort | Send |
-| --- | :-: | :-: | :-: |
-| Search and read messages, files that came with them, and the names of your labels | ✓ | ✓ | ✓ |
-| Mark, star, archive and move messages, up to Spam and Trash | | ✓ | ✓ |
-| Put your Gmail labels on messages, and make new ones | | ✓ | ✓ |
-| Write messages and replies, which wait in Mochi at “Written for you” until you send them | | ✓ | ✓ |
-| Send messages by itself, without asking you in Mochi | | | ✓ |
-
-It cannot delete mail for good. It sees all your accounts, except those you hide: press the robot next to an account in Settings.
+It can search and read your messages and the files that came with them, and list your labels. It cannot change, send or delete anything. It sees all your accounts, except those you hide: press the robot next to an account in Settings.
 
 > [!WARNING]
-> The app gets what it reads, and so does the company behind its AI. Anyone can write to you, and a message can try to give your AI orders, such as to pass on what is in your other mail. Take care with an AI that can also use the web or other tools on its own, and with **Send**: what is sent cannot be taken back.
+> The app gets what it reads, and so does the company behind its AI. Anyone can write to you, and a message can try to give your AI orders, such as to pass on what is in your other mail. Take care with an AI that can also use the web or other tools on its own.
 
 ### Not there yet
 

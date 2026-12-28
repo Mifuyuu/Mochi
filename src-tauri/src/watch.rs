@@ -163,10 +163,6 @@ mod tests {
             unreachable!()
         }
 
-        fn label(&self, _: &str, _: &[MessageId], _: &str, _: bool) -> Result<(), Error> {
-            unreachable!()
-        }
-
         fn deliver(&self, _: &str, _: Draft) -> Result<(), Error> {
             unreachable!()
         }

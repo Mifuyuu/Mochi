@@ -33,13 +33,6 @@ const THEMES: [api.Theme, string, LucideIcon][] = [
   ["light", "Light", Sun],
 ];
 
-const ACCESS: [api.Access, string][] = [
-  ["off", "Off"],
-  ["read", "Read"],
-  ["sort", "Sort"],
-  ["send", "Send"],
-];
-
 export function Settings(props: {
   accounts: api.Account[];
   /** The account that is being signed out. */
@@ -79,11 +72,6 @@ export function Settings(props: {
     // Apps use their keys in the meantime.
     refetchOnMount: "always",
   });
-  const [asking, setAsking] = useState(false);
-  const allow = (access: api.Access) => {
-    client.setQueryData<typeof ai.data>(["ai"], (ai) => ai && { ...ai, access });
-    change.mutate(() => api.setAi(access));
-  };
   const on = notifications.data ?? true;
   const [hidden, setHidden] = useState(isHidden);
 
@@ -158,7 +146,7 @@ export function Settings(props: {
                     change.mutate(() => api.setAccountNotify(id, !notify));
                   }}
                 />
-                {ai.data && ai.data.access !== "off" && (
+                {ai.data?.on && (
                   <Tool
                     icon={seen ? Bot : BotOff}
                     name={`Let AI apps see ${email}`}
@@ -196,40 +184,25 @@ export function Settings(props: {
         </Section>
         <Section title="AI apps">
           <Row
-            title="Let AI apps use your mail"
-            note="An app that you connect gets what it reads, and so does the company behind its AI. Sort also lets it label mail, and write drafts that you send. Send lets it send by itself. Nothing is deleted for good. To hide an account, press the robot next to it above."
+            title="Let AI apps read your mail"
+            note="An app that you connect gets what it reads, and so does the company behind its AI. It cannot change, send or delete mail. To hide an account, press the robot next to it above."
           >
-            <Choice
-              name="Let AI apps use your mail"
-              options={ACCESS}
-              value={ai.data?.access}
-              disabled={change.isPending}
-              onChange={(access) => (access === "send" ? setAsking(true) : allow(access))}
+            <Switch
+              aria-label="Let AI apps read your mail"
+              checked={ai.data?.on ?? false}
+              disabled={!ai.data || change.isPending}
+              onCheckedChange={(on) => {
+                client.setQueryData<typeof ai.data>(["ai"], (ai) => ai && { ...ai, on });
+                change.mutate(() => api.setAi(on));
+              }}
             />
-            <AlertDialog open={asking} onOpenChange={setAsking}>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Let AI apps send mail without you?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    What is sent cannot be taken back, and a message from anyone can try to trick an AI into sending your mail to them. With
-                    Sort, an app writes drafts, and you send them.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction variant="destructive" onClick={() => allow("send")}>
-                    Let them send
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
           </Row>
-          {ai.data && ai.data.access !== "off" && (
+          {ai.data?.on && (
             <Row title="Keys" note="An app gets nothing without a key. Make one for each app, so that you can cut off one and keep the others.">
               <NewKey program={ai.data.program} />
             </Row>
           )}
-          {ai.data && ai.data.access !== "off" && ai.data.keys.length > 0 && (
+          {ai.data?.on && ai.data.keys.length > 0 && (
             <Keys keys={ai.data.keys} busy={change.isPending} onDelete={(id) => change.mutate(() => api.deleteAiKey(id))} />
           )}
         </Section>

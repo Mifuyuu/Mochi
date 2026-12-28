@@ -333,38 +333,20 @@ fn a_busy_server_is_asked_again_and_a_refusal_is_not() {
 }
 
 #[test]
-fn a_label_is_found_by_name_or_made() {
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let bodies = asked.clone();
-    let (gmail, _) = google(move |request| {
-        if request.line == "POST /token" {
-            return token(request);
-        }
-        if request.body.is_empty() {
-            assert_eq!(request.line, "GET /mail/labels");
+fn only_labels_of_the_user_are_listed() {
+    let (gmail, _) = google(|request| match request.line.as_str() {
+        "POST /token" => token(request),
+        "GET /mail/labels" => {
             let labels = json!([
                 {"id": "SPAM", "name": "SPAM", "type": "system"},
                 {"id": "Label_1", "name": "Bills", "type": "user"},
             ]);
-            return (200, json!({"labels": labels}));
+            (200, json!({"labels": labels}))
         }
-        let asked = format!("{} {}", request.line, request.body);
-        bodies.lock().unwrap().push(asked);
-        (200, json!({"id": "Label_2"}))
+        line => panic!("{line}"),
     });
     credentials::save("me@label", "r").unwrap();
     assert_eq!(gmail.labels("me@label"), Ok(vec!["Bills".into()]));
-    let ids = ["1".into(), "2".into()];
-    gmail.label("me@label", &ids[..1], "bills", false).unwrap();
-    // One of Gmail's own is not taken for it.
-    assert!(gmail.label("me@label", &ids, "SPAM", false).is_err());
-    gmail.label("me@label", &ids, "Trips", true).unwrap();
-    let expected = [
-        r#"POST /mail/messages/1/modify {"removeLabelIds":["Label_1"]}"#,
-        r#"POST /mail/labels {"name":"Trips"}"#,
-        r#"POST /mail/messages/batchModify {"addLabelIds":["Label_2"],"ids":["1","2"]}"#,
-    ];
-    assert_eq!(*asked.lock().unwrap(), expected);
 }
 
 #[test]
