@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Toaster, toast } from "sonner";
 
@@ -19,6 +19,7 @@ import { MessageList } from "./message-list";
 import { Mochi } from "./mochi";
 import { brandOf, newer, updates } from "./queries";
 import { Reader } from "./reader";
+import { listed } from "./recipients";
 import { asHtml } from "./rich-text";
 import { asksFor, Search } from "./search";
 import { Settings } from "./settings";
@@ -204,10 +205,49 @@ function Mail(props: {
     for (const domain of domains.split(" ")) if (domain) void client.prefetchQuery(brandOf(domain));
   }, [client, domains]);
 
+  const show = useCallback(
+    ({ account, messages, change }: Changing) => {
+      const ids = new Set(messages.map((message) => message.id));
+      for (const [key, data] of client.getQueriesData<Pages>({ queryKey: ["list", account] })) {
+        if (data) client.setQueryData<Pages>(key, changed(data, key[2] as Place, messages, change));
+      }
+      const patch = (one: api.Message) => (ids.has(one.id) ? { ...one, ...change } : one);
+      client.setQueriesData<api.Message[]>({ queryKey: ["saved", account] }, (messages) => messages?.map(patch));
+      setOpened((opened) => opened && { ...opened, message: patch(opened.message) });
+    },
+    [client],
+  );
   const { onAccount } = props;
   useEffect(() => {
-    const arrived = listen<api.NewMail>("new-mail", ({ payload: { account, messages } }) => {
+    const happened = listen<api.News>("news", ({ payload: { account, messages, changes, elsewhere, lost } }) => {
       client.setQueryData<Pages>(["list", account, "inbox", ""], (data) => data && added(data, messages));
+      const known = new Map(listed(client, account).map((message) => [message.id, message]));
+      const last = new Map<string, api.News["changes"][0][1]>();
+      for (const [id, change] of changes) {
+        const made = Object.entries(change).filter(([, to]) => to !== null);
+        last.set(id, { ...last.get(id), ...Object.fromEntries(made) });
+      }
+      const unknown: api.Change[] = [];
+      for (const [id, all] of last) {
+        const message = known.get(id);
+        // Most were made here, and show already.
+        const change: api.Change = Object.fromEntries(Object.entries(all).filter(([key, to]) => message?.[key as keyof api.Change] !== to));
+        if (!message) unknown.push(change);
+        else if (Object.keys(change).length) show({ account, messages: [message], change });
+      }
+      if (!unknown.length && !elsewhere && !lost) return;
+      for (const query of client.getQueryCache().findAll({ queryKey: ["list", account] })) {
+        const { queryKey } = query;
+        const data = client.getQueryData<Pages>(queryKey);
+        if (!query.isActive()) {
+          // Loaded again when the user goes there.
+          client.setQueryData<Pages>(queryKey, data && firstPage(data));
+          void client.invalidateQueries({ queryKey, exact: true, refetchType: "none" });
+        } else if (lost || (data?.pages.length === 1 && unknown.some((change) => brings(change, queryKey[2] as Place)))) {
+          // shortcut: not with more pages, as each costs a part of what Gmail allows per minute.
+          void client.invalidateQueries({ queryKey, exact: true });
+        }
+      }
     });
     const selected = listen<api.OpenMail>("open-mail", ({ payload: { account, message } }) => {
       onAccount(account);
@@ -217,23 +257,14 @@ function Mail(props: {
       setOpened(message && { place: `${account} inbox `, message });
     });
     return () => {
-      for (const listening of [arrived, selected]) void listening.then((stop) => stop());
+      for (const listening of [happened, selected]) void listening.then((stop) => stop());
     };
-  }, [client, onAccount]);
+  }, [client, onAccount, show]);
 
   const refresh = () => {
     // Only the first page, as every page costs a part of what Gmail allows per minute.
     client.setQueryData<Pages>(key, (data) => data && firstPage(data));
     void list.refetch();
-  };
-  const show = ({ account, messages, change }: Changing) => {
-    const ids = new Set(messages.map((message) => message.id));
-    for (const [key, data] of client.getQueriesData<Pages>({ queryKey: ["list", account] })) {
-      if (data) client.setQueryData<Pages>(key, changed(data, key[2] as Place, messages, change));
-    }
-    const patch = (one: api.Message) => (ids.has(one.id) ? { ...one, ...change } : one);
-    client.setQueriesData<api.Message[]>({ queryKey: ["saved", account] }, (messages) => messages?.map(patch));
-    setOpened((opened) => opened && { ...opened, message: patch(opened.message) });
   };
   const changing = useMutation<unknown, api.Problem, Changing>({
     // One after the other, so that Gmail ends up with the last one.

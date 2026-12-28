@@ -62,6 +62,87 @@ pub fn web_address(address: &str) -> Option<String> {
     web.then(|| address.into())
 }
 
+/// The characters that HTML writes as names or numbers, such as `&amp;`.
+pub fn unescape(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        plain += &rest[..at];
+        rest = &rest[at..];
+        // The longest name here has 6 letters.
+        let end = rest.bytes().take(10).position(|b| b == b';');
+        let character = end.and_then(|end| match &rest[1..end] {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some(' '),
+            "ndash" => Some('–'),
+            "mdash" => Some('—'),
+            "hellip" => Some('…'),
+            "lsquo" => Some('‘'),
+            "rsquo" => Some('’'),
+            "ldquo" => Some('“'),
+            "rdquo" => Some('”'),
+            "copy" => Some('©'),
+            name => {
+                let number = name.strip_prefix('#')?;
+                let code = match number.strip_prefix(['x', 'X']) {
+                    Some(number) => u32::from_str_radix(number, 16),
+                    None => number.parse(),
+                };
+                char::from_u32(code.ok()?)
+            }
+        });
+        plain.push(character.unwrap_or('&'));
+        rest = &rest[character.map_or(1, |_| end.unwrap_or_default() + 1)..];
+    }
+    plain + rest
+}
+
+/// The words of a message in HTML, without its looks. Only for reading: what styles hide is there too.
+pub fn plain(html: &str) -> String {
+    // As long as the original, so that places in one are places in the other.
+    let lower = html.to_ascii_lowercase();
+    let mut text = String::new();
+    let mut at = 0;
+    while let Some(start) = html[at..].find('<').map(|start| at + start) {
+        text += &html[at..start];
+        let tag = &lower[start + 1..];
+        let after = |end: &str, from: usize| {
+            let found = lower[from..].find(end);
+            found.map_or(html.len(), |found| from + found + end.len())
+        };
+        if tag.starts_with("!--") {
+            at = after("-->", start);
+            continue;
+        }
+        if !tag.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!') {
+            text.push('<');
+            at = start + 1;
+            continue;
+        }
+        at = after(">", start);
+        let name = tag.trim_start_matches('/');
+        let name = &name[..name.bytes().take_while(u8::is_ascii_alphanumeric).count()];
+        match name {
+            "style" | "script" | "title" if !tag.starts_with('/') => {
+                at = after(">", after(&format!("</{name}"), at));
+            }
+            "td" | "th" => text.push(' '),
+            "br" | "p" | "div" | "tr" | "li" | "ul" | "ol" | "table" | "blockquote" | "hr"
+            | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => text.push('\n'),
+            _ => {}
+        }
+    }
+    text += &html[at..];
+    let text = one_way(&unescape(&text));
+    let words = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lines = text.lines().map(words).filter(|line| !line.is_empty());
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 fn find_pictures(part: &Value, found: &mut Vec<Picture>) -> Result<(), Error> {
     for part in part["parts"].as_array().into_iter().flatten() {
         find_pictures(part, found)?;
@@ -335,5 +416,15 @@ mod tests {
         assert_eq!(super::read(&large, &fetch).unwrap().text, "fetched big");
         let damaged = json!({"mimeType": "text/plain", "body": {"data": "*"}});
         assert!(super::read(&damaged, &fetch).is_err());
+    }
+
+    #[test]
+    fn the_words_of_html_are_found() {
+        let html = "<!-- a > b --><STYLE>p{}</STYLE ><title>No</title><p>Hi&nbsp;<b>Mal\u{200b}i</b>,<br>\n  1 < 2 &amp;amp; 3</p>\
+            <table><tr><td>Total</td><td>&#3647;812&#x2e;50</td></tr></table>สวัสดี &unknown; & <a href=\"x\">link</a><script>x()";
+        let words = "Hi Mali,\n1 < 2 &amp; 3\nTotal ฿812.50\nสวัสดี &unknown; & link";
+        assert_eq!(plain(html), words);
+        assert_eq!(plain("a <b"), "a");
+        assert_eq!(unescape("&#0;&#99999999;&กขค;&"), "\0&#99999999;&กขค;&");
     }
 }

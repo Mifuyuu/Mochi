@@ -87,7 +87,8 @@ And also:
 
 - **Several accounts**, each with the folders of Gmail: Inbox, Starred, Important, Sent, Archive, Spam and Trash.
 - **No waiting.** The list changes the moment you press, and what you move can be moved back with Undo.
-- **New mail by itself.** Mochi looks every minute and notifies you for the accounts you choose, also while its window is closed. Its icon near the clock opens it again. It can start with the computer.
+- **New mail by itself.** Mochi looks every 10 seconds, also for what you read or moved on your phone, and notifies you for the accounts you choose, also while its window is closed. Its icon near the clock opens it again. It can start with the computer.
+- **Your AI can help.** Let Claude or another app that speaks MCP [read and sort your mail](#let-an-ai-app-help), if you want.
 - **Files.** Save what you receive, and send up to 25 MB.
 - **Time to think again.** A message waits 5 seconds before it leaves, so you can take it back.
 - **People, as you write.** Mochi offers those you wrote to lately, and those who wrote to you.
@@ -105,6 +106,15 @@ They work with a Thai keyboard too. A right-click on a message offers what sorts
 | Select all | <kbd>Ctrl</kbd> <kbd>A</kbd> | Star | <kbd>S</kbd> | Forward | <kbd>F</kbd> |
 | Select none | <kbd>Esc</kbd> | Important | <kbd>I</kbd> | Link | <kbd>Ctrl</kbd> <kbd>K</kbd> |
 | | | Report spam | <kbd>J</kbd> | | |
+
+### Let an AI app help
+
+Under “AI apps” in Settings, choose **Read** or **Read and sort**. It is off until you do. Then connect the app: for Claude Code, copy the command and run it in a terminal; for others, such as Claude Desktop or Cursor, copy the settings into their list of MCP servers. The app starts Mochi's program by itself, also while Mochi is closed.
+
+It can search and read the mail of all your accounts, and with **Read and sort** also mark, star, archive and move messages, up to Spam and Trash. It cannot send mail or delete it for good.
+
+> [!WARNING]
+> The app gets what it reads, and so does the company behind its AI. Anyone can write to you, and a message can try to give your AI orders, such as to pass on what is in your other mail. Take care with an AI that can also use the web or other tools on its own.
 
 ### Not there yet
 

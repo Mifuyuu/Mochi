@@ -18,7 +18,7 @@ use crate::brand;
 use crate::credentials;
 use crate::draft;
 use crate::email;
-use crate::mail::{Body, Change, Draft, Error, Folder, Message, MessageId, Page, Profile};
+use crate::mail::{Body, Change, Draft, Error, Folder, History, Message, MessageId, Page, Profile};
 use crate::service::Server;
 #[cfg(test)]
 use tests::credentials;
@@ -315,9 +315,45 @@ impl Server for Gmail {
         self.list(email, &[("q", query)], page)
     }
 
-    fn newest(&self, email: &str) -> Result<Vec<MessageId>, Error> {
-        let path = format!("messages?labelIds=INBOX&maxResults={PAGE_SIZE}");
-        Ok(ids(&self.call(email, &path, None)?))
+    fn history(&self, email: &str, since: Option<&str>) -> Result<History, Error> {
+        let mut history = History::default();
+        let Some(since) = since else {
+            let profile = self.call(email, "profile", None)?;
+            history.at = text(&profile["historyId"]).ok_or_else(unexpected)?;
+            return Ok(history);
+        };
+        let start = format!(
+            "history?startHistoryId={since}&maxResults=500&historyTypes=messageAdded\
+             &historyTypes=labelAdded&historyTypes=labelRemoved"
+        );
+        let mut path = start.clone();
+        loop {
+            let answer = self.call(email, &path, None)?;
+            for record in answer["history"].as_array().into_iter().flatten() {
+                let all = |name: &str| record[name].as_array().cloned().unwrap_or_default();
+                let added = all("messagesAdded").into_iter();
+                history
+                    .added
+                    .extend(added.filter_map(|one| text(&one["message"]["id"])));
+                for (name, to) in [("labelsAdded", true), ("labelsRemoved", false)] {
+                    for one in all(name) {
+                        let change = relabelled(&one["labelIds"], to);
+                        if let Some(id) = text(&one["message"]["id"])
+                            && change != Change::default()
+                        {
+                            history.changes.push((id, change));
+                        }
+                    }
+                }
+            }
+            history.at = text(&answer["historyId"]).ok_or_else(unexpected)?;
+            let Some(next) = answer["nextPageToken"].as_str() else {
+                return Ok(history);
+            };
+            let mut query = Serializer::new(String::new());
+            query.append_pair("pageToken", next);
+            path = format!("{start}&{}", query.finish());
+        }
     }
 
     fn messages(&self, email: &str, ids: &[MessageId]) -> Result<Vec<Message>, Error> {
@@ -475,6 +511,26 @@ fn unsure(reason: &str) -> Error {
     ))
 }
 
+fn text(value: &Value) -> Option<String> {
+    value.as_str().map(String::from)
+}
+
+/// What it means for a message to get these labels, or to lose them.
+fn relabelled(labels: &Value, to: bool) -> Change {
+    let has = |label| {
+        let mut labels = labels.as_array().into_iter().flatten();
+        labels.any(|one| one == label).then_some(to)
+    };
+    Change {
+        unread: has("UNREAD"),
+        starred: has("STARRED"),
+        important: has("IMPORTANT"),
+        inbox: has("INBOX"),
+        spam: has("SPAM"),
+        trashed: has("TRASH"),
+    }
+}
+
 /// The ids in a list of messages.
 fn ids(list: &Value) -> Vec<MessageId> {
     let messages = list["messages"].as_array().into_iter().flatten();
@@ -501,7 +557,8 @@ fn message(answer: &Value) -> Message {
         } else {
             subject
         },
-        preview: unescape(answer["snippet"].as_str().unwrap_or_default()),
+        // Gmail escapes it as HTML.
+        preview: email::unescape(answer["snippet"].as_str().unwrap_or_default()),
         received: received.parse::<i64>().unwrap_or_default() / 1000,
         unread: has("UNREAD"),
         starred: has("STARRED"),
@@ -510,13 +567,6 @@ fn message(answer: &Value) -> Message {
         spam: has("SPAM"),
         trashed: has("TRASH"),
     }
-}
-
-/// Gmail escapes the preview as HTML.
-fn unescape(text: &str) -> String {
-    let text = text.replace("&lt;", "<").replace("&gt;", ">");
-    let text = text.replace("&quot;", "\"").replace("&#39;", "'");
-    text.replace("&amp;", "&")
 }
 
 /// The token in an answer, with when to stop using it: a minute early.

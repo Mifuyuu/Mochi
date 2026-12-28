@@ -9,6 +9,7 @@ mod email;
 mod files;
 mod gmail;
 mod mail;
+mod mcp;
 mod notify;
 mod service;
 mod storage;
@@ -41,7 +42,7 @@ use tauri::{
 };
 use update::UPDATES;
 use vault::Vault;
-use watch::Watch;
+use watch::{News, Watch};
 use web::Web;
 
 /// For WebView2. The first is what Tauri sets by default. The second is because graphics cards draw
@@ -75,8 +76,9 @@ const TRAY: &str = "tray";
 /// and ends.
 const FORGET: &str = "--forget";
 
-/// How often to look for new mail. A look costs 5 of the 6,000 units a user has per minute.
-const LOOK: Duration = Duration::from_secs(60);
+/// How often to look for new mail. A look costs 2 of the 6,000 units a user has per minute.
+/// shortcut: Gmail tells at once only a server, or programs that may also delete mail for good.
+const LOOK: Duration = Duration::from_secs(10);
 
 /// Runs `work` on a thread where it may block.
 async fn blocking<T: Send + 'static>(
@@ -329,6 +331,33 @@ async fn set_signature(
     .await
 }
 
+/// What AI apps may do, and the program they start for it.
+#[derive(Serialize)]
+struct Ai {
+    access: String,
+    program: PathBuf,
+}
+
+#[tauri::command]
+async fn ai(app: Shared<'_>) -> Result<Ai, Error> {
+    blocking(app, |_, service| {
+        let failed = |e| Error::Failed(format!("Mochi did not find its own program: {e}"));
+        Ok(Ai {
+            access: service.setting(mcp::ACCESS)?.unwrap_or("off".into()),
+            program: std::env::current_exe().map_err(failed)?,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn set_ai(app: Shared<'_>, access: String) -> Result<(), Error> {
+    blocking(app, move |_, service| {
+        service.save_setting(mcp::ACCESS, &access)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn autostart(app: Shared<'_>) -> Result<bool, Error> {
     blocking(app, |_, _| autostart::is_on().map_err(Error::Failed)).await
@@ -372,6 +401,9 @@ fn main() {
         }
         let _ = credentials::delete(vault::KEY);
         return;
+    }
+    if std::env::args().any(|arg| arg == mcp::START) {
+        return mcp::serve(&service, std::io::stdin().lock(), std::io::stdout().lock());
     }
     let app = App {
         service,
@@ -424,6 +456,8 @@ fn main() {
             set_updates,
             set_account_notify,
             set_signature,
+            ai,
+            set_ai,
             autostart,
             set_autostart,
             theme,
@@ -479,11 +513,12 @@ fn main() {
         .expect("the window could not be opened");
 }
 
-/// New mail for the window to add to its list.
+/// For the window to bring its lists up to date.
 #[derive(Clone, Serialize)]
-struct NewMail<'a> {
+struct MailNews<'a> {
     account: AccountId,
-    messages: &'a [Message],
+    #[serde(flatten)]
+    news: &'a News,
 }
 
 /// What a selected notification is about.
@@ -507,17 +542,20 @@ fn watch(app: &AppHandle) {
         let several = accounts.len() > 1;
         for account in accounts {
             let notices = match watch.look(service, account.id) {
-                Ok(messages) => {
+                Ok(news) => {
                     signed_out.remove(&account.id);
-                    if messages.is_empty() {
+                    if news.messages.is_empty() && news.changes.is_empty() && !news.lost {
                         continue;
                     }
-                    let new = NewMail {
-                        account: account.id,
-                        messages: &messages,
-                    };
-                    let _ = app.emit("new-mail", new);
-                    let unread = messages.into_iter().filter(|message| message.unread);
+                    let account = account.id;
+                    let _ = app.emit(
+                        "news",
+                        MailNews {
+                            account,
+                            news: &news,
+                        },
+                    );
+                    let unread = news.messages.into_iter().filter(|message| message.unread);
                     watch::notices(unread.collect())
                 }
                 // Told once, as no mail comes until the user signs in again.

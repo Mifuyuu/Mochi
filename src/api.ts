@@ -70,8 +70,18 @@ export type Draft = {
   /** With their data in base64, or the message and part to take it from. */
   files: { name: string; kind: string; data: string; original?: { message: string; part: string } }[];
 };
-/** Sent when mail arrives. */
-export type NewMail = { account: number; messages: Message[] };
+/** Sent when something changed in the mail, here or elsewhere. */
+export type News = {
+  account: number;
+  /** What arrived in the inbox. */
+  messages: Message[];
+  /** What became of messages, oldest first. Null is what stayed. */
+  changes: [string, { [key in keyof Change]: boolean | null }][];
+  /** Whether messages were added to other folders. */
+  elsewhere: boolean;
+  /** Whether too much time went by to know what changed. */
+  lost: boolean;
+};
 /** Sent when a notification is selected, which may be about several messages. */
 export type OpenMail = { account: number; message: Message | null };
 /** What every command fails with. */
@@ -117,6 +127,11 @@ export const setAccountNotify = (account: number, notify: boolean) =>
   invoke("set_account_notify", { account, notify });
 export const setSignature = (account: number, signature: string) =>
   invoke("set_signature", { account, signature });
+/** What AI apps may do with the mail. */
+export type Access = "off" | "read" | "sort";
+/** With the program that such an app starts for it. */
+export const ai = () => invoke<{ access: Access; program: string }>("ai");
+export const setAi = (access: Access) => invoke("set_ai", { access });
 export type Theme = "system" | "dark" | "light";
 /** Whether Mochi looks for newer versions and installs them by itself. */
 export const updates = () => invoke<boolean>("updates");

@@ -200,7 +200,6 @@ fn a_page_has_the_details_of_its_messages_newest_first() {
         let page = gmail.page("page@x", folder, None).unwrap();
         assert_eq!(page.messages[0].id, "6");
     }
-    assert_eq!(gmail.newest("page@x").unwrap(), ["9", "8"]);
     let found = gmail.search("page@x", "from:mali ก&", Some("p")).unwrap();
     assert_eq!(found.messages[0].id, "5");
     // One token does for all of it.
@@ -578,4 +577,70 @@ fn signing_in_can_be_cancelled_and_needs_the_client_file() {
     gmail.client_file = "no-such-file.json".into();
     let missing = gmail.sign_in(None, &AtomicBool::new(false)).unwrap_err();
     assert!(missing.to_string().contains("no-such-file.json"));
+}
+
+#[test]
+fn the_history_tells_what_was_added_and_what_became_of_messages() {
+    let (gmail, _) = google(|request| match request.line.as_str() {
+        "POST /token" => token(request),
+        "GET /mail/profile" => (200, json!({"historyId": "7"})),
+        line if line.contains("startHistoryId=1&") => (404, json!({})),
+        line if line.contains("startHistoryId=9&") => (200, json!({"historyId": "9"})),
+        line if line.contains("pageToken=a%2Bb") => (
+            200,
+            json!({"historyId": "9", "history": [
+                {"labelsRemoved": [{"message": {"id": "a"}, "labelIds": ["UNREAD", "INBOX"]}]},
+            ]}),
+        ),
+        line => {
+            assert!(
+                line.starts_with("GET /mail/history?startHistoryId=7&"),
+                "{line}"
+            );
+            (
+                200,
+                json!({"historyId": "9", "nextPageToken": "a+b", "history": [
+                    {"messages": [{"id": "a"}], "messagesAdded": [{"message": {"id": "a"}}]},
+                    {"labelsAdded": [
+                        {"message": {"id": "b"}, "labelIds": ["STARRED"]},
+                        {"message": {"id": "b"}, "labelIds": ["CATEGORY_UPDATES"]},
+                    ]},
+                ]}),
+            )
+        }
+    });
+    credentials::save("history@x", "h").unwrap();
+    let start = gmail.history("history@x", None).unwrap();
+    assert_eq!(
+        start,
+        History {
+            at: "7".into(),
+            ..Default::default()
+        }
+    );
+    let starred = Change {
+        starred: Some(true),
+        ..Default::default()
+    };
+    let archived = Change {
+        unread: Some(false),
+        inbox: Some(false),
+        ..Default::default()
+    };
+    assert_eq!(
+        gmail.history("history@x", Some("7")).unwrap(),
+        History {
+            at: "9".into(),
+            added: vec!["a".into()],
+            changes: vec![("b".into(), starred), ("a".into(), archived)],
+        }
+    );
+    assert!(
+        gmail
+            .history("history@x", Some("9"))
+            .unwrap()
+            .added
+            .is_empty()
+    );
+    assert_eq!(gmail.history("history@x", Some("1")), Err(Error::NoMessage));
 }

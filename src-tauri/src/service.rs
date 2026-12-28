@@ -6,7 +6,8 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use crate::mail::{
-    Account, AccountId, Body, Change, Draft, Error, Folder, Message, MessageId, Page, Profile,
+    Account, AccountId, Body, Change, Draft, Error, Folder, History, Message, MessageId, Page,
+    Profile,
 };
 use crate::storage::Store;
 
@@ -17,8 +18,9 @@ pub trait Server: Send + Sync {
     /// The newest messages that Gmail finds, a page at a time too. It leaves out Spam and Trash
     /// unless the query names them.
     fn search(&self, email: &str, query: &str, page: Option<&str>) -> Result<Page, Error>;
-    /// The ids of the newest messages in the inbox. Costs little, so it can be asked often.
-    fn newest(&self, email: &str) -> Result<Vec<MessageId>, Error>;
+    /// What happened after `since`, the `at` of an earlier one. Without it, only where to go on. Costs
+    /// little, so it can be asked often. Fails with [`Error::NoMessage`] if that is too long ago.
+    fn history(&self, email: &str, since: Option<&str>) -> Result<History, Error>;
     /// The messages with these ids, newest first, without those deleted in the meantime.
     fn messages(&self, email: &str, ids: &[MessageId]) -> Result<Vec<Message>, Error>;
     fn body(&self, email: &str, id: &MessageId) -> Result<Body, Error>;
@@ -135,8 +137,8 @@ impl Service {
         }
     }
 
-    pub fn newest(&self, account: AccountId) -> Result<Vec<MessageId>, Error> {
-        self.server.newest(&self.email(account)?)
+    pub fn history(&self, account: AccountId, since: Option<&str>) -> Result<History, Error> {
+        self.server.history(&self.email(account)?, since)
     }
 
     pub fn messages(&self, account: AccountId, ids: &[MessageId]) -> Result<Vec<Message>, Error> {
@@ -274,7 +276,7 @@ mod tests {
             unreachable!()
         }
 
-        fn newest(&self, _: &str) -> Result<Vec<MessageId>, Error> {
+        fn history(&self, _: &str, _: Option<&str>) -> Result<History, Error> {
             unreachable!()
         }
 

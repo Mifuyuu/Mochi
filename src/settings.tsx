@@ -31,6 +31,12 @@ const THEMES: [api.Theme, string, LucideIcon][] = [
   ["light", "Light", Sun],
 ];
 
+const ACCESS: [api.Access, string][] = [
+  ["off", "Off"],
+  ["read", "Read"],
+  ["sort", "Read and sort"],
+];
+
 export function Settings(props: {
   accounts: api.Account[];
   /** The account that is being signed out. */
@@ -61,9 +67,10 @@ export function Settings(props: {
     // Shows what was saved in the end.
     onSettled: () =>
       Promise.all(
-        [["notifications"], ["autostart"], ["pictures"], ["updates"], ["theme"], ["accounts"]].map((queryKey) => client.invalidateQueries({ queryKey })),
+        [["notifications"], ["autostart"], ["pictures"], ["updates"], ["theme"], ["ai"], ["accounts"]].map((queryKey) => client.invalidateQueries({ queryKey })),
       ),
   });
+  const ai = useQuery<Awaited<ReturnType<typeof api.ai>>, api.Problem>({ queryKey: ["ai"], queryFn: api.ai });
   const on = notifications.data ?? true;
   const [hidden, setHidden] = useState(isHidden);
 
@@ -73,32 +80,20 @@ export function Settings(props: {
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <Section title="Appearance">
           <Row title="Theme" note="System follows what you chose for your computer.">
-            <div role="radiogroup" aria-label="Theme" className="flex rounded-lg bg-muted p-0.5">
-              {THEMES.map(([value, name, Icon]) => (
-                <label
-                  key={value}
-                  className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground has-checked:bg-background has-checked:text-foreground has-checked:shadow-sm has-focus-visible:ring-3 has-focus-visible:ring-ring/50 dark:has-checked:bg-input"
-                >
-                  <input
-                    type="radio"
-                    name="theme"
-                    className="sr-only"
-                    checked={theme.data === value}
-                    disabled={theme.data === undefined || change.isPending}
-                    onChange={() => {
-                      client.setQueryData(["theme"], value);
-                      change.mutate(() => sweep(() => api.setTheme(value), value === "system" ? undefined : value === "dark"));
-                    }}
-                  />
-                  <Icon className="size-3.5" />
-                  {name}
-                </label>
-              ))}
-            </div>
+            <Choice
+              name="Theme"
+              options={THEMES}
+              value={theme.data}
+              disabled={change.isPending}
+              onChange={(value) => {
+                client.setQueryData(["theme"], value);
+                change.mutate(() => sweep(() => api.setTheme(value), value === "system" ? undefined : value === "dark"));
+              }}
+            />
           </Row>
         </Section>
         <Section title="Notifications">
-          <Row title="Notify about new mail" note="Mochi looks for new mail every minute, also while its window is closed.">
+          <Row title="Notify about new mail" note="Mochi looks for new mail every 10 seconds, also while its window is closed.">
             <Switch
               aria-label="Notify about new mail"
               checked={on}
@@ -174,6 +169,36 @@ export function Settings(props: {
               }}
             />
           </Row>
+        </Section>
+        <Section title="AI apps">
+          <Row
+            title="Let AI apps use your mail"
+            note="An app that you connect gets what it reads, and so does the company behind its AI. No app can send mail or delete it for good. A message can try to trick an AI, so look at what it does."
+          >
+            <Choice
+              name="Let AI apps use your mail"
+              options={ACCESS}
+              value={ai.data?.access}
+              disabled={change.isPending}
+              onChange={(access) => {
+                client.setQueryData<typeof ai.data>(["ai"], (ai) => ai && { ...ai, access });
+                change.mutate(() => api.setAi(access));
+              }}
+            />
+          </Row>
+          {ai.data && ai.data.access !== "off" && (
+            <>
+              <Row title="Connect Claude Code" note="Run the command in a terminal.">
+                <Copy name="Copy command" text={`claude mcp add --scope user mochi -- "${ai.data.program}" --mcp`} />
+              </Row>
+              <Row title="Connect another app" note="Add the settings to its MCP servers, such as in Claude Desktop or Cursor.">
+                <Copy
+                  name="Copy settings"
+                  text={JSON.stringify({ mcpServers: { mochi: { command: ai.data.program, args: ["--mcp"] } } }, null, 2)}
+                />
+              </Row>
+            </>
+          )}
         </Section>
         <Section title="Background">
           <Row
@@ -265,6 +290,50 @@ function Row(props: { icon?: ReactNode; title: string; note: ReactNode; children
       </div>
       {children}
     </div>
+  );
+}
+
+function Choice<T extends string>(props: {
+  name: string;
+  options: [T, string, LucideIcon?][];
+  value: T | undefined;
+  disabled: boolean;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label={props.name} className="flex shrink-0 rounded-lg bg-muted p-0.5">
+      {props.options.map(([value, name, Icon]) => (
+        <label
+          key={value}
+          // `relative`, or the hidden input moves the whole window when it gets the focus.
+          className="relative flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground has-checked:bg-background has-checked:text-foreground has-checked:shadow-sm has-focus-visible:ring-3 has-focus-visible:ring-ring/50 dark:has-checked:bg-input"
+        >
+          <input
+            type="radio"
+            name={props.name}
+            className="sr-only"
+            checked={props.value === value}
+            disabled={props.value === undefined || props.disabled}
+            onChange={() => props.onChange(value)}
+          />
+          {Icon && <Icon className="size-3.5" />}
+          {name}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function Copy({ name, text }: { name: string; text: string }) {
+  const copy = () =>
+    navigator.clipboard.writeText(text).then(
+      () => toast("Copied"),
+      () => toast.error("Could not copy it. Try again."),
+    );
+  return (
+    <Button variant="outline" size="sm" onClick={() => void copy()}>
+      {name}
+    </Button>
   );
 }
 

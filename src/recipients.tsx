@@ -32,7 +32,7 @@ export function people(sent: api.Message[], received: api.Message[], own: string
 }
 
 /** All messages of an account that were listed, newest first. */
-function listed(client: QueryClient, account: number): api.Message[] {
+export function listed(client: QueryClient, account: number): api.Message[] {
   const lists = client.getQueriesData<InfiniteData<api.Page>>({ queryKey: ["list", account] });
   const saved = client.getQueriesData<api.Message[]>({ queryKey: ["saved", account] });
   const all = [...lists.flatMap(([, data]) => data?.pages.flatMap((page) => page.messages) ?? []), ...saved.flatMap(([, data]) => data ?? [])];

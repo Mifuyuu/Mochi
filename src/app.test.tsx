@@ -319,7 +319,7 @@ test("new mail joins the list, and its notification opens it", async () => {
   mock.mail.inbox.forEach((message) => (message.unread = false));
   await button("Mochi, asleep");
   const fresh = { ...mock.mail.inbox[0]!, id: "fresh", subject: "Just now", unread: true };
-  await act(() => emit("new-mail", { account: 1, messages: [fresh] }));
+  await act(() => emit("news", { account: 1, messages: [fresh], changes: [], elsewhere: false, lost: false }));
   await message(/Just now/);
   expect(screen.getAllByRole("option")[0]!.textContent).toContain("Just now");
   // It wakes up.
@@ -330,6 +330,61 @@ test("new mail joins the list, and its notification opens it", async () => {
   await act(() => emit("open-mail", { account: 2, message: fresh }));
   await screen.findByRole("heading", { name: "Just now" });
   expect(calls("body")).toEqual([{ account: 2, id: "fresh" }]);
+});
+
+test("what is changed elsewhere shows by itself", async () => {
+  const { mock, calls, user } = open();
+  const stay = { unread: null, starred: null, important: null, inbox: null, spam: null, trashed: null };
+  const news = (more: object) => act(() => emit("news", { account: 1, messages: [], changes: [], elsewhere: false, lost: false, ...more }));
+  await message(/เชียงใหม่/);
+  await user.click(await button(/^Archive/));
+  await waitFor(() => expect(calls("page")).toHaveLength(2));
+  await user.click(await button(/^Inbox/));
+  const inbox = async () => (await screen.findByRole("button", { name: /^Inbox/ })).textContent;
+  expect(await inbox()).toContain("2");
+
+  // Read on a phone, and then archived.
+  await news({ changes: [["news", { ...stay, unread: false }]] });
+  await waitFor(async () => expect(await inbox()).toContain("1"));
+  await message(/Three new mochi/);
+  await news({ changes: [["news", { ...stay, inbox: true }], ["news", { ...stay, inbox: false }]] });
+  await waitFor(() => expect(screen.queryByRole("option", { name: /Three new mochi/ })).toBeNull());
+  await user.click(await button(/^Archive/));
+  await message(/Three new mochi/);
+  // What shows already is not asked for again.
+  expect(calls("page")).toHaveLength(2);
+
+  // Something was sent, which this window does not know, so other folders are loaded when they are opened.
+  await news({ elsewhere: true });
+  expect(calls("page")).toHaveLength(2);
+  await user.click(await button(/^Inbox/));
+  await waitFor(() => expect(calls("page")).toHaveLength(3));
+
+  // One that no list has comes to this one.
+  mock.mail.inbox.unshift({ ...mock.mail.inbox[0]!, id: "back", subject: "Back again" });
+  await news({ changes: [["back", { ...stay, inbox: true }]] });
+  await message(/Back again/);
+  expect(calls("page")).toHaveLength(4);
+  await news({ lost: true });
+  await waitFor(() => expect(calls("page")).toHaveLength(5));
+});
+
+test("AI apps get the mail only when allowed, and are told how to connect", async () => {
+  const { mock, user } = open();
+  await user.click(await button("Settings"));
+  const choice = async (name: string) => within(await screen.findByRole("radiogroup", { name: "Let AI apps use your mail" })).getByRole<HTMLInputElement>("radio", { name });
+  await waitFor(async () => expect((await choice("Off")).checked).toBe(true));
+  expect(screen.queryByRole("button", { name: "Copy command" })).toBeNull();
+  await user.click(await choice("Read"));
+  await waitFor(() => expect(mock.ai).toBe("read"));
+  await user.click(await button("Copy command"));
+  expect(await navigator.clipboard.readText()).toMatch(/^claude mcp add --scope user mochi -- "C:.*mochi\.exe" --mcp$/);
+  await user.click(await button("Copy settings"));
+  expect(JSON.parse(await navigator.clipboard.readText()).mcpServers.mochi.args).toEqual(["--mcp"]);
+  await waitFor(async () => expect((await choice("Off")).disabled).toBe(false));
+  await user.click(await choice("Off"));
+  await waitFor(() => expect(mock.ai).toBe("off"));
+  expect(screen.queryByRole("button", { name: "Copy command" })).toBeNull();
 });
 
 test("archived and deleted messages leave the list, and can come back", async () => {

@@ -1,6 +1,6 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
-import type { Account, Body, Brand, Folder, Message, Page, Problem, Theme } from "./api";
+import type { Access, Account, Body, Brand, Folder, Message, Page, Problem, Theme } from "./api";
 
 type Mail = Message & { account?: number };
 
@@ -19,6 +19,7 @@ export type Mock = {
   pictures: boolean;
   theme: Theme;
   updates: boolean;
+  ai: Access;
   /** The version to update to, if any. */
   newer: string | null;
   draft: string | null;
@@ -91,6 +92,7 @@ export function start(changes: Partial<Mock> = {}): Mock {
     pictures: false,
     theme: "system",
     updates: true,
+    ai: "off",
     newer: null,
     draft: null,
     failing: {},
@@ -175,6 +177,10 @@ export function start(changes: Partial<Mock> = {}): Mock {
     },
     set_signature: ({ account, signature }) => {
       mock.accounts = mock.accounts.map((one) => (one.id === account ? { ...one, signature } : one));
+    },
+    ai: () => ({ access: mock.ai, program: "C:\\Users\\Sam\\AppData\\Local\\Mochi\\mochi.exe" }),
+    set_ai: ({ access }) => {
+      mock.ai = access;
     },
     "plugin:window|is_maximized": () => false,
     // On a website it opens again, as new.

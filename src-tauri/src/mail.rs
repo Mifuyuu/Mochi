@@ -96,7 +96,7 @@ impl Message {
 }
 
 /// What the user changed about a message. The rest stays as it is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Change {
     pub unread: Option<bool>,
@@ -116,6 +116,17 @@ impl Change {
         message.spam = self.spam.unwrap_or(message.spam);
         message.trashed = self.trashed.unwrap_or(message.trashed);
     }
+}
+
+/// What happened in a mailbox since an earlier look, here or elsewhere.
+#[derive(Debug, Default, PartialEq)]
+pub struct History {
+    /// Where the next look goes on.
+    pub at: String,
+    /// The messages that were added, oldest first, in any folder.
+    pub added: Vec<MessageId>,
+    /// What became of messages, oldest first.
+    pub changes: Vec<(MessageId, Change)>,
 }
 
 /// The body of a message. It comes from anyone: the window must not trust it.

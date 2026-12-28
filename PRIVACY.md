@@ -1,6 +1,6 @@
 # Privacy policy
 
-Mochi is a mail program for Gmail that runs on your computer. This policy applies from 25 December 2026.
+Mochi is a mail program for Gmail that runs on your computer. This policy applies from 28 December 2026.
 
 **In short:** your mail goes between your computer and Google. The developer of Mochi has no server for it and does not receive it.
 
@@ -31,6 +31,7 @@ Files that you download go to your Downloads folder. Notifications show the send
 - **People you write to**, when you send a message.
 - **Websites that hold the pictures of a message**, but only if you choose to show pictures from the web. They can then tell that you opened the message, and see your internet address.
 - **Senders with a verified logo.** To show the badge of a sender, Mochi asks Google's public DNS service for the logo record of its domain, and gets the certificate from where that record says, often the sender's own website. It does this when mail is listed, not when you open it, and says nothing about you or the message. That website can see your internet address.
+- **AI apps that you connect**, only if you allow it in Settings, where it is off at first, and connect such an app yourself. The app then gets the messages it asks for, and the company behind its AI usually gets them too. Its own privacy policy applies to what it does with them. If you also let it sort, it can mark, archive and move messages. It cannot send mail or delete it for good.
 - **Cloudflare**, only if you set up the optional Worker in your own Cloudflare account. It then fetches those pictures and certificates for you.
 - **GitHub**, when Mochi looks for a newer version, at each start and once a day, and when it gets one. You can turn this off in Settings and look only when you want. GitHub sees your internet address and that a copy of Mochi asked, but nothing about you, your accounts or your mail. The developer sees only how often each file was downloaded. See [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
 - **Microsoft**: Mochi draws its window with Microsoft Edge WebView2, a part of Windows, which may send Microsoft diagnostic data. See [Microsoft's privacy statement](https://privacy.microsoft.com/privacystatement).
@@ -50,7 +51,7 @@ The website, but not the program, uses Vercel Web Analytics and Speed Insights, 
 
 Mochi's use and transfer to any other app of information received from Google APIs will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
 
-Your data is not sold, not used for advertising, not used to train artificial intelligence, and not read by the developer.
+Your data is not sold, not used for advertising, not used to train artificial intelligence, and not read by the developer. An AI app gets mail only if you connect it yourself, to do what you ask of it.
 
 ## Deleting your data
 
