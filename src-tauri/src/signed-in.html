@@ -8,13 +8,14 @@
 /* The colors of the website. */
 :root {
   color-scheme: light dark;
-  --yolk: light-dark(#ffd873, #4a3512);
-  --soda: light-dark(#b5ddf0, #17394a);
-  --strawberry: light-dark(#ffbcc9, #4f2430);
-  --matcha: light-dark(#cbe6b3, #2a3f1d);
-  --paper: light-dark(#fff, #18110b);
-  --ink: light-dark(#33200f, #fdeed3);
-  --soft: light-dark(#6b5440, #cbb395);
+  --yolk: #ffd45f;
+  --soda: #7fd3f7;
+  --strawberry: #ff9fb4;
+  --matcha: #b2e388;
+  --cocoa: #33200f;
+  --paper: light-dark(#fff, #0f1a42);
+  --ink: light-dark(var(--cocoa), #fff3d9);
+  --soft: light-dark(#6b5440, #b9c5ee);
 }
 body {
   display: grid;
@@ -82,8 +83,8 @@ kbd {
   margin: 0 auto 0.7rem;
   border-radius: 0.9rem;
   background: var(--fill);
-  box-shadow: 0 0.3rem 0 color-mix(in srgb, var(--fill) 78%, #33200f);
-  color: var(--ink);
+  box-shadow: 0 0.3rem 0 color-mix(in srgb, var(--fill) 78%, var(--cocoa));
+  color: var(--cocoa);
   font: 650 1.25rem system-ui, sans-serif;
 }
 li:first-child kbd {
