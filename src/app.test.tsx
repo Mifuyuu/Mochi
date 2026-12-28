@@ -418,6 +418,20 @@ test("an account can be hidden from AI apps, once they are allowed", async () =>
   expect((await robot()).getAttribute("aria-pressed")).toBe("false");
 });
 
+test("AI apps send by themselves only after a question", async () => {
+  const { mock, user } = open({ ai: "sort" });
+  await user.click(await button("Settings"));
+  const choice = (name: string) => screen.findByRole<HTMLInputElement>("radio", { name });
+  await waitFor(async () => expect((await choice("Sort")).checked).toBe(true));
+  await user.click(await choice("Send"));
+  await user.click(await button("Cancel"));
+  expect(mock.ai).toBe("sort");
+  expect((await choice("Sort")).checked).toBe(true);
+  await user.click(await choice("Send"));
+  await user.click(await button("Let them send"));
+  await waitFor(() => expect(mock.ai).toBe("send"));
+});
+
 test("what an AI app wrote waits until the user opens it, and is sent only by them", async () => {
   const draft = { to: "mali@example.com", cc: "", subject: "Re: Trip", text: "Yes <b>please</b>", answers: "trip" };
   const { mock, calls, user } = open({

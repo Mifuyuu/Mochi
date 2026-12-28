@@ -135,8 +135,8 @@ export type AiDraft = Pick<Draft, "to" | "cc" | "subject" | "text" | "answers"> 
 /** Oldest first. */
 export const aiDrafts = () => invoke<AiDraft[]>("ai_drafts");
 export const deleteAiDraft = (id: number) => invoke("delete_ai_draft", { id });
-/** What AI apps may do with the mail. */
-export type Access = "off" | "read" | "sort";
+/** What AI apps may do with the mail. Each includes those before it. */
+export type Access = "off" | "read" | "sort" | "send";
 /** A key for an AI app. Of the key itself only the last letters are known, as `hint`. */
 export type Key = { id: number; name: string; hint: string; made: number; used: number | null };
 /** With the keys that such apps have, and the program that they start. */

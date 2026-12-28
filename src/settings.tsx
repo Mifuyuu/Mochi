@@ -36,7 +36,8 @@ const THEMES: [api.Theme, string, LucideIcon][] = [
 const ACCESS: [api.Access, string][] = [
   ["off", "Off"],
   ["read", "Read"],
-  ["sort", "Read, sort and draft"],
+  ["sort", "Sort"],
+  ["send", "Send"],
 ];
 
 export function Settings(props: {
@@ -78,6 +79,11 @@ export function Settings(props: {
     // Apps use their keys in the meantime.
     refetchOnMount: "always",
   });
+  const [asking, setAsking] = useState(false);
+  const allow = (access: api.Access) => {
+    client.setQueryData<typeof ai.data>(["ai"], (ai) => ai && { ...ai, access });
+    change.mutate(() => api.setAi(access));
+  };
   const on = notifications.data ?? true;
   const [hidden, setHidden] = useState(isHidden);
 
@@ -191,18 +197,32 @@ export function Settings(props: {
         <Section title="AI apps">
           <Row
             title="Let AI apps use your mail"
-            note="An app that you connect gets what it reads, and so does the company behind its AI. It cannot send mail or delete it for good. A message can try to trick an AI, so look at what it does. To hide an account, press the robot next to it above."
+            note="An app that you connect gets what it reads, and so does the company behind its AI. Sort also lets it label mail, and write drafts that you send. Send lets it send by itself. Nothing is deleted for good. To hide an account, press the robot next to it above."
           >
             <Choice
               name="Let AI apps use your mail"
               options={ACCESS}
               value={ai.data?.access}
               disabled={change.isPending}
-              onChange={(access) => {
-                client.setQueryData<typeof ai.data>(["ai"], (ai) => ai && { ...ai, access });
-                change.mutate(() => api.setAi(access));
-              }}
+              onChange={(access) => (access === "send" ? setAsking(true) : allow(access))}
             />
+            <AlertDialog open={asking} onOpenChange={setAsking}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Let AI apps send mail without you?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    What is sent cannot be taken back, and a message from anyone can try to trick an AI into sending your mail to them. With
+                    Sort, an app writes drafts, and you send them.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction variant="destructive" onClick={() => allow("send")}>
+                    Let them send
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </Row>
           {ai.data && ai.data.access !== "off" && (
             <Row title="Keys" note="An app gets nothing without a key. Make one for each app, so that you can cut off one and keep the others.">
