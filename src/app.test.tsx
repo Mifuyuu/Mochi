@@ -672,6 +672,22 @@ test("people are offered as an address is written", async () => {
   expect(to.value).toMatch(/, The Bakery <news@bakery.example>, $/);
 });
 
+test("a message can have its original colors in the dark theme", async () => {
+  const { user } = open();
+  await user.click(await message(/Three new mochi/));
+  const frame = await screen.findByTitle<HTMLIFrameElement>("Message");
+  fireEvent.load(frame);
+  const changed = () => [frame.className.includes("dark:filter"), !frame.contentDocument!.documentElement.hasAttribute("data-original")];
+  await waitFor(() => expect(changed()).toEqual([true, true]));
+  await user.click(await button("Original colors"));
+  expect(changed()).toEqual([false, false]);
+  await user.click(await button("Original colors"));
+  expect(changed()).toEqual([true, true]);
+  // A plain one has none of its own.
+  await user.click(await message(/เชียงใหม่/));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Original colors" })).toBeNull());
+});
+
 test("a signature goes under what is written, and above what is quoted", async () => {
   const { calls, user } = open();
   await user.click(await button("Settings"));

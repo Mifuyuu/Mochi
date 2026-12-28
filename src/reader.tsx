@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Archive, BadgeCheck, Download, Forward, Inbox, Loader2, Mail, OctagonAlert, Reply, ReplyAll, Star, Trash2, TriangleAlert } from "lucide-react";
+import { Archive, BadgeCheck, Download, Forward, Inbox, Loader2, Mail, OctagonAlert, Reply, ReplyAll, Star, Sun, Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -18,8 +18,9 @@ import { Avatar, AvatarFallback } from "./components/ui/avatar";
 import { Button } from "./components/ui/button";
 import type { Beginning } from "./composer";
 import { claimed, fileSize, longDate, recipients, sender } from "./format";
-import { safeHtml, shownText, splitLinks, webAddress } from "./html";
+import { isDark, safeHtml, shownText, splitLinks, webAddress } from "./html";
 import { brandOf } from "./queries";
+import { cn } from "./lib/utils";
 import { useShortcuts } from "./shortcuts";
 import { Failed, Waiting } from "./states";
 import { Tip } from "./tip";
@@ -52,6 +53,8 @@ export function Reader({ account, own, message, sent, onRead, onChange, onWrite,
     gcTime: 0,
   });
   const [leaving, setLeaving] = useState<string | null>(null);
+  /** Whether the dark theme leaves the colors of the message alone. */
+  const [original, setOriginal] = useState(false);
   const open = (address: string) =>
     api.openLink(address).catch((e: api.Problem) => toast.error(e.message));
   // Asks first, unless the site it leads to can be read in plain text. In HTML, styles can make a link
@@ -169,6 +172,11 @@ export function Reader({ account, own, message, sent, onRead, onChange, onWrite,
             {!message.trashed && (
               <Tool icon={Trash2} name="Delete" shortcut="Del" onClick={() => onChange(api.TO.trash)} />
             )}
+            {body.data?.html && (
+              <span className="hidden dark:contents">
+                <Tool icon={Sun} name="Original colors" pressed={original} onClick={() => setOriginal(!original)} />
+              </span>
+            )}
           </div>
           <h1 className="text-xl font-semibold tracking-tight break-words">{message.subject}</h1>
         </div>
@@ -214,7 +222,15 @@ export function Reader({ account, own, message, sent, onRead, onChange, onWrite,
         )}
       </header>
       {body.data ? (
-        <Content account={account} id={message.id} spam={message.spam} body={body.data} onLink={follow} />
+        <Content
+          account={account}
+          id={message.id}
+          spam={message.spam}
+          body={body.data}
+          original={original}
+          onOriginal={setOriginal}
+          onLink={follow}
+        />
       ) : body.error && !body.isFetching ? (
         <Failed
           title="Could not load message"
@@ -281,6 +297,8 @@ type ContentProps = {
   id: string;
   spam: boolean;
   body: api.Body;
+  original: boolean;
+  onOriginal: (original: boolean) => void;
   /** `plain` is what the link shows, if nothing can change its look. */
   onLink: (address: string, plain?: string) => void;
 };
@@ -367,7 +385,7 @@ class Pictures {
   }
 }
 
-function HtmlBody({ account, id, spam, body, onLink }: ContentProps) {
+function HtmlBody({ account, id, spam, body, original, onOriginal, onLink }: ContentProps) {
   const page = useMemo(() => safeHtml(body), [body]);
   const [document, setDocument] = useState<Document | null>(null);
 
@@ -378,6 +396,10 @@ function HtmlBody({ account, id, spam, body, onLink }: ContentProps) {
     void pictures.showAll(images, ({ dataset }) => file(account, id, body.pictures[Number(dataset.part)]!));
     return () => pictures.release();
   }, [document, account, id, body]);
+
+  useEffect(() => {
+    document?.documentElement.toggleAttribute("data-original", original);
+  }, [document, original]);
 
   const always = useQuery<boolean, api.Problem>({ queryKey: ["pictures"], queryFn: api.pictures });
   const [asked, setAsked] = useState(false);
@@ -440,14 +462,20 @@ function HtmlBody({ account, id, spam, body, onLink }: ContentProps) {
         </div>
       )}
       {/* No scripts, forms, windows or navigation: only what this page adds from outside. */}
-      <iframe
-        title="Message"
-        sandbox="allow-same-origin"
-        referrerPolicy="no-referrer"
-        srcDoc={page}
-        onLoad={(event) => setDocument(event.currentTarget.contentDocument)}
-        className="min-h-0 flex-1 border-t bg-white"
-      />
+      <div className="flex min-h-0 flex-1 border-t">
+        <iframe
+          title="Message"
+          sandbox="allow-same-origin"
+          referrerPolicy="no-referrer"
+          srcDoc={page}
+          onLoad={({ currentTarget: { contentDocument } }) => {
+            setDocument(contentDocument);
+            if (contentDocument && isDark(contentDocument)) onOriginal(true);
+          }}
+          // White becomes the background of the dark theme.
+          className={cn("flex-1 bg-white", !original && "dark:filter-[invert(0.96)_hue-rotate(180deg)]")}
+        />
+      </div>
     </>
   );
 }

@@ -130,7 +130,7 @@
     user-select: none;
     cursor: default;
   }
-  /* `html.ts` has the same for messages, which stay white and do not get these styles. */
+  /* `html.ts` has the same for messages, which do not get these styles. */
   /* Only seen where the mouse is. As a variable, since `:hover` alone does not draw them again. */
   * {
     --bar: transparent;

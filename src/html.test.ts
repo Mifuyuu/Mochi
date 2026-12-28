@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { safeHtml, splitLinks, webAddress } from "./html";
+import { isDark, safeHtml, splitLinks, webAddress } from "./html";
 
 const safe = (text: string, pictures: Parameters<typeof safeHtml>[0]["pictures"] = []) => {
   const page = safeHtml({ html: true, text, pictures, files: [], replyTo: "", cc: "" });
@@ -70,4 +70,24 @@ test("links in plain text end where the address does", () => {
     "https://w.org/a_(b)/c",
   ]);
   expect(links("ftp://x https://")).toEqual([]);
+});
+
+test("a message always has its light colors, as the dark theme turns them around", () => {
+  const { content } = safe(`<style>@media (prefers-color-scheme:dark){p{color:#fff}} @media (Prefers-Color-Scheme: light) and (min-width: 9px){p{color:#000}}</style><p>prefers-color-scheme: dark</p>`);
+  expect(content).toContain("@media (max-width: 0){p{color:#fff}} @media (min-width: 0) and (min-width: 9px){p{color:#000}}");
+  expect(content).toContain("<p>prefers-color-scheme: dark</p>");
+});
+
+test("a message that is dark by itself is known by what is behind its middle", () => {
+  const dark = (html: string) => {
+    const page = document.implementation.createHTMLDocument();
+    page.body.innerHTML = html;
+    document.body.innerHTML = html;
+    page.elementFromPoint = () => document.querySelector("b");
+    return isDark(page);
+  };
+  expect(dark('<div style="background:#1b2838"><p><b>Sale</b></p></div>')).toBe(true);
+  expect(dark('<div style="background:#1b2838"><p style="background:#fff"><b>Sale</b></p></div>')).toBe(false);
+  expect(dark('<div style="background:rgba(0,0,0,.1)"><b>Sale</b></div>')).toBe(false);
+  expect(dark("<b>Sale</b>")).toBe(false);
 });
