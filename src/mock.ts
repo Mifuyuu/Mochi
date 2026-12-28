@@ -1,6 +1,6 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
-import type { Access, Account, Body, Brand, Folder, Message, Page, Problem, Theme } from "./api";
+import type { Access, Account, Body, Brand, Folder, Key, Message, Page, Problem, Theme } from "./api";
 
 type Mail = Message & { account?: number };
 
@@ -20,7 +20,7 @@ export type Mock = {
   theme: Theme;
   updates: boolean;
   ai: Access;
-  aiKey: string;
+  aiKeys: Key[];
   /** The version to update to, if any. */
   newer: string | null;
   draft: string | null;
@@ -94,7 +94,7 @@ export function start(changes: Partial<Mock> = {}): Mock {
     theme: "system",
     updates: true,
     ai: "off",
-    aiKey: "",
+    aiKeys: [],
     newer: null,
     draft: null,
     failing: {},
@@ -180,13 +180,17 @@ export function start(changes: Partial<Mock> = {}): Mock {
     set_signature: ({ account, signature }) => {
       mock.accounts = mock.accounts.map((one) => (one.id === account ? { ...one, signature } : one));
     },
-    ai: () => ({ access: mock.ai, key: mock.aiKey, program: "C:\\Users\\Sam\\AppData\\Local\\Mochi\\mochi.exe" }),
+    ai: () => ({ access: mock.ai, keys: mock.aiKeys, program: "C:\\Users\\Sam\\AppData\\Local\\Mochi\\mochi.exe" }),
     set_ai: ({ access }) => {
       mock.ai = access;
-      mock.aiKey ||= "mochi_1";
     },
-    renew_ai_key: () => {
-      mock.aiKey = "mochi_2";
+    make_ai_key: ({ name }) => {
+      const id = (mock.aiKeys.at(-1)?.id ?? 0) + 1;
+      mock.aiKeys = [...mock.aiKeys, { id, name, hint: `key${id}`, made: Date.now() / 1000, used: null }];
+      return `mochi_key${id}`;
+    },
+    delete_ai_key: ({ id }) => {
+      mock.aiKeys = mock.aiKeys.filter((key) => key.id !== id);
     },
     "plugin:window|is_maximized": () => false,
     // On a website it opens again, as new.

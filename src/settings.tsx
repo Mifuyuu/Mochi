@@ -1,6 +1,6 @@
 import { type UseQueryResult, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, BellOff, type LucideIcon, Monitor, Moon, Sun } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { Bell, BellOff, type LucideIcon, Monitor, Moon, Signature, Sun, Trash2 } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 import { toast } from "sonner";
 
 import { version as current } from "../package.json";
@@ -20,9 +20,11 @@ import {
 import { Button } from "./components/ui/button";
 import { Switch } from "./components/ui/switch";
 import { Editor } from "./editor";
+import { shortDate } from "./format";
 import { hide, isHidden } from "./mochi";
 import { newer, updates } from "./queries";
 import { sweep } from "./sweep";
+import { Tip } from "./tip";
 import { Tool } from "./tool";
 
 const THEMES: [api.Theme, string, LucideIcon][] = [
@@ -70,7 +72,12 @@ export function Settings(props: {
         [["notifications"], ["autostart"], ["pictures"], ["updates"], ["theme"], ["ai"], ["accounts"]].map((queryKey) => client.invalidateQueries({ queryKey })),
       ),
   });
-  const ai = useQuery<Awaited<ReturnType<typeof api.ai>>, api.Problem>({ queryKey: ["ai"], queryFn: api.ai });
+  const ai = useQuery<Awaited<ReturnType<typeof api.ai>>, api.Problem>({
+    queryKey: ["ai"],
+    queryFn: api.ai,
+    // Apps use their keys in the meantime.
+    refetchOnMount: "always",
+  });
   const on = notifications.data ?? true;
   const [hidden, setHidden] = useState(isHidden);
 
@@ -127,6 +134,11 @@ export function Settings(props: {
                   )
                 }
               >
+                <EditSignature
+                  account={account}
+                  busy={change.isPending}
+                  onSave={(signature, saved) => change.mutate(() => api.setSignature(id, signature), { onSuccess: saved })}
+                />
                 <Tool
                   icon={notify ? Bell : BellOff}
                   name={`Notify about ${email}`}
@@ -144,15 +156,6 @@ export function Settings(props: {
               </Row>
             );
           })}
-        </Section>
-        <Section title="Signatures">
-          {props.accounts.map((account) => (
-            <Signature
-              key={account.id}
-              account={account}
-              onSave={(signature) => change.mutate(() => api.setSignature(account.id, signature))}
-            />
-          ))}
         </Section>
         <Section title="Messages">
           <Row
@@ -186,29 +189,13 @@ export function Settings(props: {
               }}
             />
           </Row>
-          {ai.data && ai.data.access !== "off" && ai.data.key && (
-            <>
-              <Row title="Connect Claude Code" note="Run the command in a terminal. It has the key in it.">
-                <Copy name="Copy command" text={`claude mcp add --env MOCHI_KEY=${ai.data.key} --scope user mochi -- "${ai.data.program}" --mcp`} />
-              </Row>
-              <Row title="Connect another app" note="Add the settings to its MCP servers, such as in Claude Desktop or Cursor. They have the key in them.">
-                <Copy
-                  name="Copy settings"
-                  text={JSON.stringify({ mcpServers: { mochi: { command: ai.data.program, args: ["--mcp"], env: { MOCHI_KEY: ai.data.key } } } }, null, 2)}
-                />
-              </Row>
-              <Row title="Key" note="Apps without it get nothing, so keep it to yourself. A new key cuts off every app until you connect it again.">
-                <Copy name="Copy key" text={ai.data.key} />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={change.isPending}
-                  onClick={() => change.mutate(api.renewAiKey, { onSuccess: () => toast("There is a new key. Connect your apps again.") })}
-                >
-                  New key
-                </Button>
-              </Row>
-            </>
+          {ai.data && ai.data.access !== "off" && (
+            <Row title="Keys" note="An app gets nothing without a key. Make one for each app, so that you can cut off one and keep the others.">
+              <NewKey program={ai.data.program} />
+            </Row>
+          )}
+          {ai.data && ai.data.access !== "off" && ai.data.keys.length > 0 && (
+            <Keys keys={ai.data.keys} busy={change.isPending} onDelete={(id) => change.mutate(() => api.deleteAiKey(id))} />
           )}
         </Section>
         <Section title="Background">
@@ -348,29 +335,199 @@ function Copy({ name, text }: { name: string; text: string }) {
   );
 }
 
-function Signature({ account, onSave }: { account: api.Account; onSave: (signature: string) => void }) {
-  // The editor keeps its own text.
-  const [start] = useState(account.signature);
-  const [saved, setSaved] = useState(start);
-  const [written, setWritten] = useState(start);
+/** A button with only an icon, which opens a dialog. */
+function Opener({ icon: Icon, name, disabled }: { icon: LucideIcon; name: string; disabled?: boolean }) {
   return (
-    <div className="flex flex-col gap-3 p-4">
-      <div>
-        <p className="truncate text-sm font-medium">{account.email}</p>
-        <p className="text-xs text-muted-foreground">Goes under the messages you write from this address.</p>
-      </div>
-      <div
-        className="flex h-36 flex-col overflow-hidden rounded-md border focus-within:border-ring"
-        // Saved when the user goes elsewhere.
-        onBlur={(event) => {
-          if (event.currentTarget.contains(event.relatedTarget) || written === saved) return;
-          setSaved(written);
-          onSave(written);
+    <Tip text={name}>
+      <AlertDialogTrigger asChild>
+        <Button variant="ghost" size="icon-sm" aria-label={name} disabled={disabled}>
+          <Icon />
+        </Button>
+      </AlertDialogTrigger>
+    </Tip>
+  );
+}
+
+function EditSignature(props: {
+  account: api.Account;
+  busy: boolean;
+  /** `saved` is called only if it could be saved, so that nothing written is lost. */
+  onSave: (signature: string, saved: () => void) => void;
+}) {
+  const { email, signature } = props.account;
+  const [open, setOpen] = useState(false);
+  // The editor keeps its own text.
+  const [start, setStart] = useState(signature);
+  const [written, setWritten] = useState(signature);
+  const change = (open: boolean) => {
+    setStart(signature);
+    setWritten(signature);
+    setOpen(open);
+  };
+  return (
+    <AlertDialog open={open} onOpenChange={change}>
+      <Opener icon={Signature} name={`Signature of ${email}`} />
+      <AlertDialogContent
+        className="data-[size=default]:sm:max-w-xl"
+        // The editor takes the focus instead of Cancel.
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onEscapeKeyDown={(event) => {
+          // It leaves the address of a link, and loses nothing that is written.
+          if (event.target instanceof HTMLInputElement || written !== start) event.preventDefault();
         }}
       >
-        <Editor label={`Signature of ${account.email}`} start={start} focused={false} disabled={false} onChange={setWritten} />
-      </div>
-    </div>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Signature</AlertDialogTitle>
+          <AlertDialogDescription className="wrap-anywhere">Goes under the messages you write from {email}.</AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="flex h-56 min-w-0 flex-col overflow-hidden rounded-md border focus-within:border-ring">
+          <Editor label={`Signature of ${email}`} start={start} focused disabled={false} onChange={setWritten} />
+        </div>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <Button disabled={props.busy} onClick={() => props.onSave(written, () => setOpen(false))}>
+            Save
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+function NewKey({ program }: { program: string }) {
+  const client = useQueryClient();
+  const field = useId();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const make = useMutation<string, api.Problem, string>({
+    mutationFn: api.makeAiKey,
+    onError: (problem) => toast.error(problem.message),
+    onSettled: () => client.invalidateQueries({ queryKey: ["ai"] }),
+  });
+  const key = make.data;
+  const change = (open: boolean) => {
+    if (open) {
+      setName("");
+      make.reset();
+    }
+    setOpen(open);
+  };
+  return (
+    <AlertDialog open={open} onOpenChange={change}>
+      <AlertDialogTrigger asChild>
+        <Button variant="outline" size="sm">
+          New key
+        </Button>
+      </AlertDialogTrigger>
+      {key ? (
+        <AlertDialogContent className="data-[size=default]:sm:max-w-xl" onEscapeKeyDown={(event) => event.preventDefault()}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Connect your app now</AlertDialogTitle>
+            <AlertDialogDescription>
+              You cannot see this key again. Keep it to yourself, also when it is in a command or in settings.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="min-w-0 divide-y rounded-lg border">
+            <Row title="Claude Code" note="Run the command in a terminal.">
+              <Copy name="Copy command" text={`claude mcp add --env MOCHI_KEY=${key} --scope user mochi -- "${program}" --mcp`} />
+            </Row>
+            <Row title="Another app" note="Add the settings to its MCP servers, such as in Claude Desktop or Cursor.">
+              <Copy
+                name="Copy settings"
+                text={JSON.stringify({ mcpServers: { mochi: { command: program, args: ["--mcp"], env: { MOCHI_KEY: key } } } }, null, 2)}
+              />
+            </Row>
+            <Row title="Only the key" note={<code className="break-all select-text">{key}</code>}>
+              <Copy name="Copy key" text={key} />
+            </Row>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogAction>Done</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      ) : (
+        <AlertDialogContent
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            document.getElementById(field)?.focus();
+          }}
+        >
+          <form
+            className="contents"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (name.trim() && !make.isPending) make.mutate(name);
+            }}
+          >
+            <AlertDialogHeader>
+              <AlertDialogTitle>New key</AlertDialogTitle>
+              <AlertDialogDescription>Name it after the app that will use it.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <input
+              id={field}
+              aria-label="Name of the key"
+              placeholder="Claude Code"
+              autoComplete="off"
+              maxLength={50}
+              value={name}
+              className="h-8 min-w-0 rounded-md border bg-transparent px-2.5 text-sm outline-none focus:border-ring"
+              onChange={(event) => setName(event.target.value)}
+            />
+            <AlertDialogFooter>
+              <AlertDialogCancel type="button">Cancel</AlertDialogCancel>
+              <Button type="submit" disabled={!name.trim() || make.isPending}>
+                Make key
+              </Button>
+            </AlertDialogFooter>
+          </form>
+        </AlertDialogContent>
+      )}
+    </AlertDialog>
+  );
+}
+
+function Keys(props: { keys: api.Key[]; busy: boolean; onDelete: (id: number) => void }) {
+  return (
+    <table aria-label="Keys" className="w-full table-fixed text-left text-xs">
+      <thead className="text-muted-foreground">
+        <tr className="*:py-2 *:pl-4 *:font-medium">
+          <th>Name</th>
+          <th className="w-32">Key</th>
+          <th className="w-28">Made</th>
+          <th className="w-28">Last used</th>
+          <th className="w-15" aria-label="Delete" />
+        </tr>
+      </thead>
+      <tbody>
+        {props.keys.map(({ id, name, hint, made, used }) => (
+          <tr key={id} className="border-t *:py-2 *:pl-4">
+            <td className="truncate text-sm font-medium" title={name}>
+              {name}
+            </td>
+            <td className="font-mono text-muted-foreground">mochi_…{hint}</td>
+            <td className="text-muted-foreground">{shortDate(made)}</td>
+            <td className="text-muted-foreground">{used === null ? "Never" : shortDate(used)}</td>
+            <td>
+              <AlertDialog>
+                <Opener icon={Trash2} name={`Delete the key ${name}`} disabled={props.busy} />
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle className="wrap-anywhere">Delete the key “{name}”?</AlertDialogTitle>
+                    <AlertDialogDescription>The app that uses it gets nothing more from Mochi. You cannot undo this.</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction variant="destructive" onClick={() => props.onDelete(id)}>
+                      Delete
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 

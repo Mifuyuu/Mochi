@@ -21,6 +21,18 @@ pub struct Account {
     pub signature: String,
 }
 
+/// A key for an AI app, without the key itself, which is not kept.
+#[derive(Serialize)]
+pub struct Key {
+    pub id: u32,
+    pub name: String,
+    /// Its last letters, to tell it from others.
+    pub hint: String,
+    /// In seconds since 1970, UTC.
+    pub made: i64,
+    pub used: Option<i64>,
+}
+
 /// Who signed in. The name and picture are as in [`Account`].
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Profile {

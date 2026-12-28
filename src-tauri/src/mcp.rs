@@ -24,18 +24,17 @@ pub const ACCESS: &str = "ai";
 /// Where the app puts its key. Not next to [`START`], where every program could see it.
 pub const KEY: &str = "MOCHI_KEY";
 
-/// The name of the encrypted setting for the key that apps must have.
-const SAVED_KEY: &str = "ai key";
-
-/// The key that apps must have, or empty before there is one.
-pub fn key(service: &Service) -> Result<String, Error> {
-    Ok(service.secret(SAVED_KEY)?.unwrap_or_default())
-}
-
-/// Makes another key, so that apps with an earlier one get nothing more.
-pub fn renew(service: &Service) -> Result<(), Error> {
-    let key = BASE64_URL_SAFE_NO_PAD.encode(random::<32>());
-    service.save_secret(SAVED_KEY, &format!("mochi_{key}"))
+/// Makes a key for an app. Only its hash is kept, so this is the only time that anyone sees it.
+pub fn make_key(service: &Service, name: &str) -> Result<String, Error> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 50 {
+        return Err(Error::Failed(
+            "Give the key a name of up to 50 letters.".into(),
+        ));
+    }
+    let key = format!("mochi_{}", BASE64_URL_SAFE_NO_PAD.encode(random::<32>()));
+    service.add_key(name, &key)?;
+    Ok(key)
 }
 
 /// The service, with the key that the app gave.
@@ -249,7 +248,7 @@ struct Sort {
 fn call(guest: &Guest, tool: &str, arguments: Value) -> Result<Value, Error> {
     let service = guest.service.as_ref();
     let service = service.map_err(|e| Error::Failed(e.clone()))?;
-    // Asked each time, so that turning it off and a new key work at once.
+    // Asked each time, so that turning it off and deleting a key work at once.
     let access = service.setting(ACCESS)?;
     let sorts = access.as_deref() == Some("sort");
     if !sorts && access.as_deref() != Some("read") {
@@ -257,10 +256,9 @@ fn call(guest: &Guest, tool: &str, arguments: Value) -> Result<Value, Error> {
             "The user has not allowed AI apps to use their mail. They can do so in Mochi, in Settings under “AI apps”.".into(),
         ));
     }
-    let key = key(service)?;
-    if key.is_empty() || guest.key != key {
+    if !service.use_key(&guest.key)? {
         return Err(Error::Failed(format!(
-            "The key in {KEY} is missing or no longer right. The user can copy it in Mochi, in Settings under “AI apps”."
+            "The key in {KEY} is missing or was deleted. The user can make one in Mochi, in Settings under “AI apps”."
         )));
     }
     match tool {
@@ -527,11 +525,10 @@ not json"#,
                 .save_setting(ACCESS, access)
                 .unwrap()
         };
-        renew(service.as_ref().unwrap()).unwrap();
-        let right = key(service.as_ref().unwrap()).unwrap();
+        let right = make_key(service.as_ref().unwrap(), "Claude").unwrap();
         let guest = Guest {
             service: &service,
-            key: right.clone(),
+            key: right,
         };
         let search = json!({"account": "ME@example.com", "query": "is:unread", "page": "p"});
         let trash =
@@ -618,12 +615,16 @@ not json"#,
         };
         // Not even without a key while there is none.
         assert!(!works(""));
-        renew(service).unwrap();
-        let first = key(service).unwrap();
+        let first = make_key(service, " Claude ").unwrap();
+        let second = make_key(service, "Cursor").unwrap();
         assert!(first.starts_with("mochi_") && first.len() == 49);
-        assert!(works(&first) && !works("") && !works(&first[..48]));
-        renew(service).unwrap();
-        assert!(!works(&first) && works(&key(service).unwrap()));
+        assert!(works(&first) && works(&second));
+        assert!(!works("") && !works(&first[..48]));
+        let keys = service.keys().unwrap();
+        assert_eq!((&*keys[0].name, &*keys[0].hint), ("Claude", &first[45..]));
+        service.remove_key(keys[0].id).unwrap();
+        assert!(!works(&first) && works(&second));
+        assert!(make_key(service, "  ").is_err() && make_key(service, &"ก".repeat(51)).is_err());
     }
 
     #[test]

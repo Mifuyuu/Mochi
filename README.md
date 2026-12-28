@@ -109,9 +109,9 @@ They work with a Thai keyboard too. A right-click on a message offers what sorts
 
 ### Let an AI app help
 
-Under “AI apps” in Settings, choose **Read** or **Read and sort**. It is off until you do. Then connect the app: for Claude Code, copy the command and run it in a terminal; for others, such as Claude Desktop or Cursor, copy the settings into their list of MCP servers. The app starts Mochi's program by itself, also while Mochi is closed.
+Under “AI apps” in Settings, choose **Read** or **Read and sort**. It is off until you do. Then press **New key**, name it after the app, and connect the app: for Claude Code, copy the command and run it in a terminal; for others, such as Claude Desktop or Cursor, copy the settings into their list of MCP servers. The app starts Mochi's program by itself, also while Mochi is closed.
 
-What you copy has a key in it, and an app without the key gets nothing. Keep it to yourself. **New key** cuts off every app that has the old one.
+What you copy has the key in it, and an app without a key gets nothing. Keep it to yourself. Mochi shows a key only once, and lists when each was last used. Delete one to cut off its app.
 
 It can search and read the mail of all your accounts, and with **Read and sort** also mark, star, archive and move messages, up to Spam and Trash. It cannot send mail or delete it for good.
 

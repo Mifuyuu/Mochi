@@ -129,11 +129,15 @@ export const setSignature = (account: number, signature: string) =>
   invoke("set_signature", { account, signature });
 /** What AI apps may do with the mail. */
 export type Access = "off" | "read" | "sort";
-/** With the key that such an app needs, and the program that it starts. There is a key once it was allowed. */
-export const ai = () => invoke<{ access: Access; key: string; program: string }>("ai");
+/** A key for an AI app. Of the key itself only the last letters are known, as `hint`. */
+export type Key = { id: number; name: string; hint: string; made: number; used: number | null };
+/** With the keys that such apps have, and the program that they start. */
+export const ai = () => invoke<{ access: Access; keys: Key[]; program: string }>("ai");
 export const setAi = (access: Access) => invoke("set_ai", { access });
-/** Apps with the key before get nothing more. */
-export const renewAiKey = () => invoke("renew_ai_key");
+/** Gives the key, which cannot be seen again. */
+export const makeAiKey = (name: string) => invoke<string>("make_ai_key", { name });
+/** The app that has it gets nothing more. */
+export const deleteAiKey = (id: number) => invoke("delete_ai_key", { id });
 export type Theme = "system" | "dark" | "light";
 /** Whether Mochi looks for newer versions and installs them by itself. */
 export const updates = () => invoke<boolean>("updates");

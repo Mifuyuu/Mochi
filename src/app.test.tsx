@@ -377,14 +377,27 @@ test("AI apps get the mail only when allowed, and are told how to connect", asyn
   expect(screen.queryByRole("button", { name: "Copy command" })).toBeNull();
   await user.click(await choice("Read"));
   await waitFor(() => expect(mock.ai).toBe("read"));
+  const make = async (name: string) => {
+    await user.click(await button("New key"));
+    await user.type(await screen.findByRole("textbox", { name: "Name of the key" }), `${name}{Enter}`);
+  };
+  await make("Claude Code");
   await user.click(await button("Copy command"));
-  expect(await navigator.clipboard.readText()).toMatch(/^claude mcp add --env MOCHI_KEY=mochi_1 --scope user mochi -- "C:.*mochi\.exe" --mcp$/);
+  expect(await navigator.clipboard.readText()).toMatch(/^claude mcp add --env MOCHI_KEY=mochi_key1 --scope user mochi -- "C:.*mochi\.exe" --mcp$/);
   await user.click(await button("Copy settings"));
-  expect(JSON.parse(await navigator.clipboard.readText()).mcpServers.mochi).toMatchObject({ args: ["--mcp"], env: { MOCHI_KEY: "mochi_1" } });
-  await user.click(await button("New key"));
-  await screen.findByText(/There is a new key/);
+  expect(JSON.parse(await navigator.clipboard.readText()).mcpServers.mochi).toMatchObject({ args: ["--mcp"], env: { MOCHI_KEY: "mochi_key1" } });
+  await user.click(await button("Done"));
+  // Not to be seen again.
+  await screen.findByRole("row", { name: /^Claude Code mochi_…key1 .* Never/ });
+  expect(screen.queryByText("mochi_key1")).toBeNull();
+  await make("Cursor");
   await user.click(await button("Copy key"));
-  expect(await navigator.clipboard.readText()).toBe("mochi_2");
+  expect(await navigator.clipboard.readText()).toBe("mochi_key2");
+  await user.click(await button("Done"));
+  await user.click(await button("Delete the key Claude Code"));
+  await user.click(await button("Delete"));
+  await waitFor(() => expect(screen.queryByRole("row", { name: /^Claude Code/ })).toBeNull());
+  expect(mock.aiKeys.map(({ name }) => name)).toEqual(["Cursor"]);
   await waitFor(async () => expect((await choice("Off")).disabled).toBe(false));
   await user.click(await choice("Off"));
   await waitFor(() => expect(mock.ai).toBe("off"));
@@ -750,15 +763,26 @@ test("a message can have its original colors in the dark theme", async () => {
 test("a signature goes under what is written, and above what is quoted", async () => {
   const { calls, user } = open();
   await user.click(await button("Settings"));
-  const editor = await screen.findByRole("textbox", { name: "Signature of me@example.com" });
+  const edit = async () => {
+    await user.click(await button("Signature of me@example.com"));
+    return screen.findByRole("textbox", { name: "Signature of me@example.com" });
+  };
+  fireEvent.input(await edit(), { target: { innerHTML: "Not this" } });
+  // What is written is lost only on purpose.
+  await user.keyboard("{Escape}");
+  await user.click(await button("Cancel"));
+  const editor = await edit();
+  expect(editor.textContent).toBe("");
   await user.click(editor);
   // Not a key for the search here.
   await user.keyboard("/");
   expect(document.activeElement).toBe(editor);
   fireEvent.input(editor, { target: { innerHTML: "<b>Sam</b><div>Rivera Studio</div>" } });
   expect(calls("set_signature")).toEqual([]);
-  await user.click(await button(/^Inbox/));
+  await user.click(await button("Save"));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   await waitFor(() => expect(calls("set_signature")).toEqual([{ account: 1, signature: "<b>Sam</b><div>Rivera Studio</div>" }]));
+  await user.click(await button(/^Inbox/));
 
   await user.click(await button("New message"));
   const written = () => asText(screen.getByLabelText("Message").innerHTML);

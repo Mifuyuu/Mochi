@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use crate::mail::{
-    Account, AccountId, Body, Change, Draft, Error, Folder, History, Message, MessageId, Page,
+    Account, AccountId, Body, Change, Draft, Error, Folder, History, Key, Message, MessageId, Page,
     Profile,
 };
 use crate::storage::Store;
@@ -217,13 +217,20 @@ impl Service {
         self.server.deliver(&self.email(account)?, draft)
     }
 
-    /// A setting that is encrypted.
-    pub fn secret(&self, name: &str) -> Result<Option<String>, Error> {
-        self.store.secret(name).map_err(storage)
+    pub fn keys(&self) -> Result<Vec<Key>, Error> {
+        self.store.keys().map_err(storage)
     }
 
-    pub fn save_secret(&self, name: &str, secret: &str) -> Result<(), Error> {
-        self.store.save_secret(name, secret).map_err(storage)
+    pub fn add_key(&self, name: &str, key: &str) -> Result<(), Error> {
+        self.store.add_key(name, key).map_err(storage)
+    }
+
+    pub fn remove_key(&self, id: u32) -> Result<(), Error> {
+        self.store.remove_key(id).map_err(storage)
+    }
+
+    pub fn use_key(&self, key: &str) -> Result<bool, Error> {
+        self.store.use_key(key).map_err(storage)
     }
 
     pub fn setting(&self, name: &str) -> Result<Option<String>, Error> {

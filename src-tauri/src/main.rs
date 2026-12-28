@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use brand::Brand;
 use gmail::Gmail;
-use mail::{Account, AccountId, Body, Change, Draft, Error, Folder, Message, MessageId, Page};
+use mail::{Account, AccountId, Body, Change, Draft, Error, Folder, Key, Message, MessageId, Page};
 use serde::Serialize;
 use service::Service;
 use storage::Store;
@@ -331,11 +331,11 @@ async fn set_signature(
     .await
 }
 
-/// What AI apps may do, the key they need, and the program they start for it.
+/// What AI apps may do, the keys they have, and the program they start for it.
 #[derive(Serialize)]
 struct Ai {
     access: String,
-    key: String,
+    keys: Vec<Key>,
     program: PathBuf,
 }
 
@@ -345,7 +345,7 @@ async fn ai(app: Shared<'_>) -> Result<Ai, Error> {
         let failed = |e| Error::Failed(format!("Mochi did not find its own program: {e}"));
         Ok(Ai {
             access: service.setting(mcp::ACCESS)?.unwrap_or("off".into()),
-            key: mcp::key(service)?,
+            keys: service.keys()?,
             program: std::env::current_exe().map_err(failed)?,
         })
     })
@@ -355,17 +355,20 @@ async fn ai(app: Shared<'_>) -> Result<Ai, Error> {
 #[tauri::command]
 async fn set_ai(app: Shared<'_>, access: String) -> Result<(), Error> {
     blocking(app, move |_, service| {
-        if mcp::key(service)?.is_empty() {
-            mcp::renew(service)?;
-        }
         service.save_setting(mcp::ACCESS, &access)
     })
     .await
 }
 
+/// Returns the key, which cannot be seen again.
 #[tauri::command]
-async fn renew_ai_key(app: Shared<'_>) -> Result<(), Error> {
-    blocking(app, |_, service| mcp::renew(service)).await
+async fn make_ai_key(app: Shared<'_>, name: String) -> Result<String, Error> {
+    blocking(app, move |_, service| mcp::make_key(service, &name)).await
+}
+
+#[tauri::command]
+async fn delete_ai_key(app: Shared<'_>, id: u32) -> Result<(), Error> {
+    blocking(app, move |_, service| service.remove_key(id)).await
 }
 
 #[tauri::command]
@@ -472,7 +475,8 @@ fn main() {
             set_signature,
             ai,
             set_ai,
-            renew_ai_key,
+            make_ai_key,
+            delete_ai_key,
             autostart,
             set_autostart,
             theme,

@@ -7,8 +7,9 @@ use std::sync::{Mutex, MutexGuard};
 use base64::prelude::{BASE64_STANDARD, Engine};
 use rusqlite::{Connection, OptionalExtension, Result, Row, TransactionBehavior, params};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
-use crate::mail::{Account, AccountId, Change, Folder, Message, MessageId, Profile};
+use crate::mail::{Account, AccountId, Change, Folder, Key, Message, MessageId, Profile};
 use crate::vault::Vault;
 
 /// Each entry brings the database one version up. Add to the end; never change one that shipped.
@@ -83,10 +84,23 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE account DROP COLUMN name;
     ALTER TABLE account DROP COLUMN picture;
 ",
+    // Then `keep_key` moves the only key there was.
+    "
+    CREATE TABLE ai_key (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        hash BLOB NOT NULL UNIQUE,
+        hint TEXT NOT NULL,
+        made INTEGER NOT NULL DEFAULT (unixepoch()),
+        used INTEGER
+    ) STRICT;
+",
 ];
 
 /// The version after which `seal_accounts` runs.
 const SEALS_ACCOUNTS: usize = 7;
+/// The version after which `keep_key` runs.
+const KEEPS_KEY: usize = 9;
 
 /// The name of the setting that holds the message being written.
 const DRAFT: &str = "draft";
@@ -343,21 +357,41 @@ impl Store {
         )
     }
 
-    pub fn secret(&self, name: &str) -> Result<Option<String>> {
-        self.sealed(&self.db(), name)
+    /// The keys for AI apps, oldest first.
+    pub fn keys(&self) -> Result<Vec<Key>> {
+        let db = self.db();
+        let mut query = db.prepare("SELECT id, name, hint, made, used FROM ai_key ORDER BY id")?;
+        let keys = query.query_map([], |row| {
+            Ok(Key {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                hint: row.get(2)?,
+                made: row.get(3)?,
+                used: row.get(4)?,
+            })
+        })?;
+        keys.collect()
     }
 
-    pub fn save_secret(&self, name: &str, secret: &str) -> Result<()> {
-        self.save_sealed(name, Some(secret))
+    pub fn add_key(&self, name: &str, key: &str) -> Result<()> {
+        add_key(&self.db(), name, key)
+    }
+
+    pub fn remove_key(&self, id: u32) -> Result<()> {
+        self.db()
+            .execute("DELETE FROM ai_key WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Whether there is such a key, which was then used now.
+    pub fn use_key(&self, key: &str) -> Result<bool> {
+        let query = "UPDATE ai_key SET used = unixepoch() WHERE hash = ?1";
+        Ok(self.db().execute(query, [hash(key)])? > 0)
     }
 
     /// A setting that is encrypted. None if it was saved with a key that is gone.
     fn sealed(&self, db: &Connection, name: &str) -> Result<Option<String>> {
-        let content = setting(db, name)?.and_then(|sealed| {
-            let sealed = BASE64_STANDARD.decode(sealed).ok()?;
-            String::from_utf8(self.vault.unseal(&sealed)?).ok()
-        });
-        Ok(content)
+        unsealed(db, &self.vault, name)
     }
 
     fn save_sealed(&self, name: &str, content: Option<&str>) -> Result<()> {
@@ -393,6 +427,35 @@ fn setting(db: &Connection, name: &str) -> Result<Option<String>> {
 fn seal(vault: &Vault, profile: &Profile) -> String {
     let content = json!([profile.email, profile.name, profile.picture]).to_string();
     BASE64_STANDARD.encode(vault.seal(content.as_bytes()))
+}
+
+fn unsealed(db: &Connection, vault: &Vault, name: &str) -> Result<Option<String>> {
+    let content = setting(db, name)?.and_then(|sealed| {
+        let sealed = BASE64_STANDARD.decode(sealed).ok()?;
+        String::from_utf8(vault.unseal(&sealed)?).ok()
+    });
+    Ok(content)
+}
+
+/// Enough for a key, which is random and long, unlike a password.
+fn hash(key: &str) -> Vec<u8> {
+    Sha256::digest(key).to_vec()
+}
+
+fn add_key(db: &Connection, name: &str, key: &str) -> Result<()> {
+    let hint = &key[key.len().saturating_sub(4)..];
+    let query = "INSERT INTO ai_key (name, hash, hint) VALUES (?1, ?2, ?3)";
+    db.execute(query, params![name, hash(key), hint])?;
+    Ok(())
+}
+
+/// Version 0.2.6 had one key, which the apps that have it keep using.
+fn keep_key(db: &Connection, vault: &Vault) -> Result<()> {
+    if let Some(key) = unsealed(db, vault, "ai key")? {
+        add_key(db, "First key", &key)?;
+    }
+    db.execute("DELETE FROM setting WHERE name = 'ai key'", [])?;
+    Ok(())
 }
 
 fn seal_accounts(db: &Connection, vault: &Vault) -> Result<()> {
@@ -433,6 +496,9 @@ fn run_migrations(db: &mut Connection, vault: &Vault) -> Result<usize> {
         upgrade.execute_batch(migration)?;
         if before + 1 == SEALS_ACCOUNTS {
             seal_accounts(&upgrade, vault)?;
+        }
+        if before + 1 == KEEPS_KEY {
+            keep_key(&upgrade, vault)?;
         }
     }
     if version < MIGRATIONS.len() {
@@ -685,8 +751,7 @@ mod tests {
         store.save_messages(1, Folder::Inbox, &[secret]).unwrap();
         store.save_draft(Some("Secret draft")).unwrap();
         store.set_signature(1, "Secret signature").unwrap();
-        store.save_secret("key", "Secret key").unwrap();
-        assert_eq!(store.secret("key").unwrap().unwrap(), "Secret key");
+        store.add_key("Claude", "Secret key").unwrap();
         drop(store);
         let file = std::fs::read(&path).unwrap();
         assert!(!file.windows(6).any(|part| part == b"Secret"));
@@ -737,5 +802,53 @@ mod tests {
         let error = open(1).err().unwrap();
         assert!(error.contains("newer version"));
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_key_works_until_it_is_deleted() {
+        let store = store();
+        assert!(!store.use_key("").unwrap() && store.keys().unwrap().is_empty());
+        store.add_key("Claude", "mochi_abcd1234").unwrap();
+        store.add_key("Claude", "mochi_other").unwrap();
+        let first = store.keys().unwrap().remove(0);
+        assert_eq!(
+            (&*first.name, &*first.hint, first.used),
+            ("Claude", "1234", None)
+        );
+        assert!(first.made > 1_700_000_000);
+        assert!(!store.use_key("mochi_abcd").unwrap());
+        assert!(store.use_key("mochi_abcd1234").unwrap());
+        let used: Vec<_> = store
+            .keys()
+            .unwrap()
+            .iter()
+            .map(|key| key.used.is_some())
+            .collect();
+        assert_eq!(used, [true, false]);
+        store.remove_key(first.id).unwrap();
+        assert!(!store.use_key("mochi_abcd1234").unwrap());
+        assert!(store.use_key("mochi_other").unwrap());
+    }
+
+    #[test]
+    fn the_only_key_of_an_older_version_goes_on_working() {
+        let mut db = Connection::open_in_memory().unwrap();
+        let vault = Vault::new([7; 32]);
+        for migration in &MIGRATIONS[..KEEPS_KEY - 1] {
+            db.execute_batch(migration).unwrap();
+        }
+        let sealed = BASE64_STANDARD.encode(vault.seal(b"mochi_old1"));
+        db.execute("INSERT INTO setting VALUES ('ai key', ?1)", [sealed])
+            .unwrap();
+        db.pragma_update(None, "user_version", KEEPS_KEY as u32 - 1)
+            .unwrap();
+        migrate(&mut db, &vault).unwrap();
+        let store = Store {
+            db: Mutex::new(db),
+            vault,
+        };
+        assert!(store.use_key("mochi_old1").unwrap());
+        assert_eq!(store.keys().unwrap()[0].name, "First key");
+        assert_eq!(store.setting("ai key").unwrap(), None);
     }
 }

@@ -18,10 +18,10 @@ You sign in on Google's own page, so Mochi never sees your password. With your p
 
 - The newest messages of each folder, up to 50: sender, recipients, subject, a preview, and marks such as read or starred. The text of messages is not kept.
 - The message you are writing, until you send or discard it. A reply can quote the message it answers.
-- Your address, name and profile picture, your signature, your settings, and the key that AI apps need.
+- Your address, name and profile picture, your signature and your settings.
 - The keys that let Mochi reach your account, in the credential store of your system.
 
-Your address, name, picture and signature, the key for AI apps, senders, recipients, subjects, previews and the message you are writing are encrypted. The marks and times of messages are not.
+Your address, name, picture and signature, senders, recipients, subjects, previews and the message you are writing are encrypted. The marks and times of messages are not. Of each key that you make for an AI app, Mochi keeps its name, its last four letters, when it was made and last used, and a code (a hash) to recognize it, but not the key itself.
 
 Files that you download go to your Downloads folder. Notifications show the sender and subject of new mail, and Windows may keep them for a while. You can turn them off in Settings.
 
