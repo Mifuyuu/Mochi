@@ -1,5 +1,5 @@
 import { type UseQueryResult, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type LucideIcon, Monitor, Moon, Sun } from "lucide-react";
+import { Bell, BellOff, type LucideIcon, Monitor, Moon, Sun } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
@@ -23,6 +23,7 @@ import { Editor } from "./editor";
 import { hide, isHidden } from "./mochi";
 import { newer, updates } from "./queries";
 import { sweep } from "./sweep";
+import { Tool } from "./tool";
 
 const THEMES: [api.Theme, string, LucideIcon][] = [
   ["system", "System", Monitor],
@@ -131,18 +132,17 @@ export function Settings(props: {
                   )
                 }
               >
-                <span aria-hidden className="-mr-2 text-xs text-muted-foreground">
-                  Notify
-                </span>
-                <Switch
-                  aria-label={`Notify about ${email}`}
-                  checked={notify}
+                <Tool
+                  icon={notify ? Bell : BellOff}
+                  name={`Notify about ${email}`}
+                  pressed={notify}
+                  on="fill-current"
                   disabled={!on || change.isPending}
-                  onCheckedChange={(notify) => {
+                  onClick={() => {
                     client.setQueryData<api.Account[]>(["accounts"], (accounts) =>
-                      accounts?.map((account) => (account.id === id ? { ...account, notify } : account)),
+                      accounts?.map((account) => (account.id === id ? { ...account, notify: !notify } : account)),
                     );
-                    change.mutate(() => api.setAccountNotify(id, notify));
+                    change.mutate(() => api.setAccountNotify(id, !notify));
                   }}
                 />
                 <SignOut email={email} busy={props.signingOut !== null} onSignOut={() => props.onSignOut(id)} />

@@ -284,9 +284,9 @@ test("notifications are chosen for all accounts and for each", async () => {
   const { mock, calls, user } = open();
   await user.click(await button("Settings"));
   const toggle = (name: string) => screen.findByRole("switch", { name });
-  await user.click(await toggle("Notify about work@example.com"));
+  await user.click(await button("Notify about work@example.com"));
   await waitFor(() => expect(mock.accounts.map(({ notify }) => notify)).toEqual([true, false]));
-  expect((await toggle("Notify about work@example.com")).getAttribute("aria-checked")).toBe("false");
+  expect((await button("Notify about work@example.com")).getAttribute("aria-pressed")).toBe("false");
 
   // One that cannot be saved goes back.
   mock.failing.set_notifications = { signedOut: false, message: "Disk full" };
@@ -297,7 +297,7 @@ test("notifications are chosen for all accounts and for each", async () => {
   await user.click(await toggle("Notify about new mail"));
   await waitFor(() => expect(mock.notifications).toBe(false));
   // The choice for each account is kept, but has no effect now.
-  expect((await toggle("Notify about me@example.com")).hasAttribute("disabled")).toBe(true);
+  expect((await button("Notify about me@example.com")).hasAttribute("disabled")).toBe(true);
   expect(calls("set_account_notify")).toEqual([{ account: 2, notify: false }]);
   await user.click(await button(/^Inbox/));
   await message(/Three new mochi/);
