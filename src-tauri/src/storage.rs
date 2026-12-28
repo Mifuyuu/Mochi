@@ -343,6 +343,14 @@ impl Store {
         )
     }
 
+    pub fn secret(&self, name: &str) -> Result<Option<String>> {
+        self.sealed(&self.db(), name)
+    }
+
+    pub fn save_secret(&self, name: &str, secret: &str) -> Result<()> {
+        self.save_sealed(name, Some(secret))
+    }
+
     /// A setting that is encrypted. None if it was saved with a key that is gone.
     fn sealed(&self, db: &Connection, name: &str) -> Result<Option<String>> {
         let content = setting(db, name)?.and_then(|sealed| {
@@ -677,6 +685,8 @@ mod tests {
         store.save_messages(1, Folder::Inbox, &[secret]).unwrap();
         store.save_draft(Some("Secret draft")).unwrap();
         store.set_signature(1, "Secret signature").unwrap();
+        store.save_secret("key", "Secret key").unwrap();
+        assert_eq!(store.secret("key").unwrap().unwrap(), "Secret key");
         drop(store);
         let file = std::fs::read(&path).unwrap();
         assert!(!file.windows(6).any(|part| part == b"Secret"));

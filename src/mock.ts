@@ -20,6 +20,7 @@ export type Mock = {
   theme: Theme;
   updates: boolean;
   ai: Access;
+  aiKey: string;
   /** The version to update to, if any. */
   newer: string | null;
   draft: string | null;
@@ -93,6 +94,7 @@ export function start(changes: Partial<Mock> = {}): Mock {
     theme: "system",
     updates: true,
     ai: "off",
+    aiKey: "",
     newer: null,
     draft: null,
     failing: {},
@@ -178,9 +180,13 @@ export function start(changes: Partial<Mock> = {}): Mock {
     set_signature: ({ account, signature }) => {
       mock.accounts = mock.accounts.map((one) => (one.id === account ? { ...one, signature } : one));
     },
-    ai: () => ({ access: mock.ai, program: "C:\\Users\\Sam\\AppData\\Local\\Mochi\\mochi.exe" }),
+    ai: () => ({ access: mock.ai, key: mock.aiKey, program: "C:\\Users\\Sam\\AppData\\Local\\Mochi\\mochi.exe" }),
     set_ai: ({ access }) => {
       mock.ai = access;
+      mock.aiKey ||= "mochi_1";
+    },
+    renew_ai_key: () => {
+      mock.aiKey = "mochi_2";
     },
     "plugin:window|is_maximized": () => false,
     // On a website it opens again, as new.

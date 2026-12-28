@@ -217,6 +217,15 @@ impl Service {
         self.server.deliver(&self.email(account)?, draft)
     }
 
+    /// A setting that is encrypted.
+    pub fn secret(&self, name: &str) -> Result<Option<String>, Error> {
+        self.store.secret(name).map_err(storage)
+    }
+
+    pub fn save_secret(&self, name: &str, secret: &str) -> Result<(), Error> {
+        self.store.save_secret(name, secret).map_err(storage)
+    }
+
     pub fn setting(&self, name: &str) -> Result<Option<String>, Error> {
         self.store.setting(name).map_err(storage)
     }

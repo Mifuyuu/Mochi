@@ -186,16 +186,27 @@ export function Settings(props: {
               }}
             />
           </Row>
-          {ai.data && ai.data.access !== "off" && (
+          {ai.data && ai.data.access !== "off" && ai.data.key && (
             <>
-              <Row title="Connect Claude Code" note="Run the command in a terminal.">
-                <Copy name="Copy command" text={`claude mcp add --scope user mochi -- "${ai.data.program}" --mcp`} />
+              <Row title="Connect Claude Code" note="Run the command in a terminal. It has the key in it.">
+                <Copy name="Copy command" text={`claude mcp add --env MOCHI_KEY=${ai.data.key} --scope user mochi -- "${ai.data.program}" --mcp`} />
               </Row>
-              <Row title="Connect another app" note="Add the settings to its MCP servers, such as in Claude Desktop or Cursor.">
+              <Row title="Connect another app" note="Add the settings to its MCP servers, such as in Claude Desktop or Cursor. They have the key in them.">
                 <Copy
                   name="Copy settings"
-                  text={JSON.stringify({ mcpServers: { mochi: { command: ai.data.program, args: ["--mcp"] } } }, null, 2)}
+                  text={JSON.stringify({ mcpServers: { mochi: { command: ai.data.program, args: ["--mcp"], env: { MOCHI_KEY: ai.data.key } } } }, null, 2)}
                 />
+              </Row>
+              <Row title="Key" note="Apps without it get nothing, so keep it to yourself. A new key cuts off every app until you connect it again.">
+                <Copy name="Copy key" text={ai.data.key} />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={change.isPending}
+                  onClick={() => change.mutate(api.renewAiKey, { onSuccess: () => toast("There is a new key. Connect your apps again.") })}
+                >
+                  New key
+                </Button>
               </Row>
             </>
           )}

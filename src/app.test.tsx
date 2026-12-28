@@ -378,9 +378,13 @@ test("AI apps get the mail only when allowed, and are told how to connect", asyn
   await user.click(await choice("Read"));
   await waitFor(() => expect(mock.ai).toBe("read"));
   await user.click(await button("Copy command"));
-  expect(await navigator.clipboard.readText()).toMatch(/^claude mcp add --scope user mochi -- "C:.*mochi\.exe" --mcp$/);
+  expect(await navigator.clipboard.readText()).toMatch(/^claude mcp add --env MOCHI_KEY=mochi_1 --scope user mochi -- "C:.*mochi\.exe" --mcp$/);
   await user.click(await button("Copy settings"));
-  expect(JSON.parse(await navigator.clipboard.readText()).mcpServers.mochi.args).toEqual(["--mcp"]);
+  expect(JSON.parse(await navigator.clipboard.readText()).mcpServers.mochi).toMatchObject({ args: ["--mcp"], env: { MOCHI_KEY: "mochi_1" } });
+  await user.click(await button("New key"));
+  await screen.findByText(/There is a new key/);
+  await user.click(await button("Copy key"));
+  expect(await navigator.clipboard.readText()).toBe("mochi_2");
   await waitFor(async () => expect((await choice("Off")).disabled).toBe(false));
   await user.click(await choice("Off"));
   await waitFor(() => expect(mock.ai).toBe("off"));

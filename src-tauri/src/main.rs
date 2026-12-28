@@ -331,10 +331,11 @@ async fn set_signature(
     .await
 }
 
-/// What AI apps may do, and the program they start for it.
+/// What AI apps may do, the key they need, and the program they start for it.
 #[derive(Serialize)]
 struct Ai {
     access: String,
+    key: String,
     program: PathBuf,
 }
 
@@ -344,6 +345,7 @@ async fn ai(app: Shared<'_>) -> Result<Ai, Error> {
         let failed = |e| Error::Failed(format!("Mochi did not find its own program: {e}"));
         Ok(Ai {
             access: service.setting(mcp::ACCESS)?.unwrap_or("off".into()),
+            key: mcp::key(service)?,
             program: std::env::current_exe().map_err(failed)?,
         })
     })
@@ -353,9 +355,17 @@ async fn ai(app: Shared<'_>) -> Result<Ai, Error> {
 #[tauri::command]
 async fn set_ai(app: Shared<'_>, access: String) -> Result<(), Error> {
     blocking(app, move |_, service| {
+        if mcp::key(service)?.is_empty() {
+            mcp::renew(service)?;
+        }
         service.save_setting(mcp::ACCESS, &access)
     })
     .await
+}
+
+#[tauri::command]
+async fn renew_ai_key(app: Shared<'_>) -> Result<(), Error> {
+    blocking(app, |_, service| mcp::renew(service)).await
 }
 
 #[tauri::command]
@@ -403,7 +413,11 @@ fn main() {
         return;
     }
     if std::env::args().any(|arg| arg == mcp::START) {
-        return mcp::serve(&service, std::io::stdin().lock(), std::io::stdout().lock());
+        let guest = mcp::Guest {
+            service: &service,
+            key: std::env::var(mcp::KEY).unwrap_or_default(),
+        };
+        return mcp::serve(&guest, std::io::stdin().lock(), std::io::stdout().lock());
     }
     let app = App {
         service,
@@ -458,6 +472,7 @@ fn main() {
             set_signature,
             ai,
             set_ai,
+            renew_ai_key,
             autostart,
             set_autostart,
             theme,

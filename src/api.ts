@@ -129,9 +129,11 @@ export const setSignature = (account: number, signature: string) =>
   invoke("set_signature", { account, signature });
 /** What AI apps may do with the mail. */
 export type Access = "off" | "read" | "sort";
-/** With the program that such an app starts for it. */
-export const ai = () => invoke<{ access: Access; program: string }>("ai");
+/** With the key that such an app needs, and the program that it starts. There is a key once it was allowed. */
+export const ai = () => invoke<{ access: Access; key: string; program: string }>("ai");
 export const setAi = (access: Access) => invoke("set_ai", { access });
+/** Apps with the key before get nothing more. */
+export const renewAiKey = () => invoke("renew_ai_key");
 export type Theme = "system" | "dark" | "light";
 /** Whether Mochi looks for newer versions and installs them by itself. */
 export const updates = () => invoke<boolean>("updates");
