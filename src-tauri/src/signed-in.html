@@ -13,38 +13,31 @@
   --strawberry: #ff9fb4;
   --matcha: #b2e388;
   --cocoa: #33200f;
-  --paper: light-dark(#fff, #0f1a42);
-  --ink: light-dark(var(--cocoa), #fff3d9);
-  --soft: light-dark(#6b5440, #b9c5ee);
+  --cream: #fff0cf;
+  --soft: light-dark(#57402a, #b9c5ee);
 }
 body {
+  --filling: var(--yolk);
   display: grid;
-  grid-template-rows: minmax(13rem, 46vh) auto;
+  align-content: center;
+  box-sizing: border-box;
   min-height: 100vh;
   margin: 0;
-  background: var(--paper);
-  color: var(--ink);
+  padding: 2rem 1.5rem;
+  background: light-dark(var(--filling), #0f1a42);
   font: 1.125rem/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   text-align: center;
 }
-header {
-  display: grid;
-  place-items: end center;
-  background: var(--yolk);
-}
-.no header {
-  background: var(--soda);
+.no {
+  --filling: var(--soda);
 }
 header svg {
   width: clamp(10rem, 30vh, 16rem);
-  margin-bottom: -0.7rem;
   overflow: visible;
 }
-main {
-  padding: clamp(1.5rem, 5vh, 3rem) 1.5rem 2rem;
-}
 h1 {
-  margin: 0;
+  margin: clamp(1rem, 4vh, 2rem) 0 0;
+  color: light-dark(var(--cocoa), var(--filling));
   font: 800 clamp(2.25rem, 6vw, 3.75rem) / 1.05 ui-rounded, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   letter-spacing: -0.025em;
 }
@@ -75,7 +68,7 @@ li {
   font-size: 1rem;
 }
 kbd {
-  --fill: var(--yolk);
+  --fill: var(--cream);
   display: grid;
   place-items: center;
   width: 3.25rem;
