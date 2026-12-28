@@ -28,6 +28,7 @@ import { Failed, Waiting } from "./states";
 import { TitleBar } from "./title-bar";
 
 const BUSY = "Send or discard the message you are writing first.";
+const LEAVING = "Your last message is still being sent. Try again in a moment.";
 
 type Pages = InfiniteData<api.Page, string | null>;
 /** A folder, or what was searched for. The third part of the key of a list. */
@@ -162,11 +163,15 @@ function Mail(props: {
   const [draft, setDraft] = useState<Writing | null>(keptDraft);
   // It goes with its account.
   const sender = props.accounts.find(({ id }) => id === draft?.account);
+  const [leaving, setLeaving] = useState(false);
+  const busy = () => toast(leaving ? LEAVING : BUSY);
   const write = (draft: Beginning) => {
-    if (sender) toast(BUSY);
+    if (sender) busy();
     else {
       const { text, ...others } = draft;
-      const html = asHtml(text);
+      const { signature } = props.account;
+      // Above what is quoted, with room to write above it.
+      const html = (signature && `${asHtml("\n")}<div>${signature}</div>`) + asHtml(text);
       setDraft({ files: [], ...others, account, html, start: html });
     }
   };
@@ -276,7 +281,7 @@ function Mail(props: {
     onError: (problem) => toast.error(problem.message),
   });
   // The files of a message being written would have to be chosen again.
-  const update = () => (sender ? toast(BUSY) : updating.mutate());
+  const update = () => (sender ? busy() : updating.mutate());
   const unread = (of: api.Folder) => {
     const pages = client.getQueryData<Pages>(["list", account, of, ""])?.pages;
     const messages = pages ? shown(pages, of) : of === folder ? (kept ?? []) : [];
@@ -390,10 +395,12 @@ function Mail(props: {
           draft={draft}
           from={sender.email}
           onClose={() => setDraft(null)}
+          onLeaving={setLeaving}
           onSent={() => {
             const sent = ["list", draft.account, "sent", ""];
             client.setQueryData<Pages>(sent, (data) => data && firstPage(data));
             void client.invalidateQueries({ queryKey: sent });
+            void client.invalidateQueries({ queryKey: ["people", draft.account] });
           }}
         />
       )}

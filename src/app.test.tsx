@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Problem } from "./api";
 import { App } from "./app";
+import { UNDO } from "./composer";
 import { type Mock, start } from "./mock";
 import { queries } from "./queries";
 import { asText } from "./rich-text";
@@ -14,6 +15,8 @@ import { asksFor } from "./search";
 import { melt, squeak } from "./sound";
 
 vi.mock("./sound", () => ({ melt: vi.fn(), squeak: vi.fn() }));
+
+UNDO.wait = 0;
 
 /** Brings the end of the list into view. */
 let reachEnd: () => void;
@@ -46,6 +49,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  UNDO.wait = 0;
   // They would show again in the next test.
   toast.dismiss();
   cleanup();
@@ -229,7 +233,7 @@ test("an account is signed out only after a question", async () => {
 
 test("an account shows its name and picture, and asks for them if it has none", async () => {
   const picture = "data:image/png;base64,MQ==";
-  const account = { name: "Sam", picture, notify: true };
+  const account = { name: "Sam", picture, notify: true, signature: "" };
   const { mock, calls, user } = open({
     accounts: [
       { ...account, id: 1, email: "me@example.com" },
@@ -242,7 +246,7 @@ test("an account shows its name and picture, and asks for them if it has none", 
   expect(first.querySelector("img")!.src).toBe(picture);
   await button("old@example.com");
   await user.click(await button("Settings"));
-  screen.getByText("work@example.com", { selector: "p" });
+  screen.getAllByText("work@example.com", { selector: "p" });
   mock.accounts[2] = { ...account, id: 3, email: "old@example.com", name: "Old" };
   await user.click(await button("Sign in again to show its name and picture"));
   expect(calls("sign_in")).toEqual([{ email: "old@example.com" }]);
@@ -596,10 +600,8 @@ test("a message is written and sent", async () => {
   fireEvent.input(form.getByLabelText("Message"), { target: { innerHTML: "Hi<div>Me</div>" } });
 
   // Nothing is lost if it fails, or if the window is closed.
-  mock.failing.send = { signedOut: false, message: "“mali” is not an email address." };
   await user.click(send);
   await form.findByText(/is not an email address/);
-  delete mock.failing.send;
   cleanup();
   // As older versions kept it.
   localStorage.setItem("draft", mock.draft!);
@@ -612,8 +614,93 @@ test("a message is written and sent", async () => {
   expect(localStorage.length).toBe(0);
   await waitFor(() => expect(again.mock.draft).toBeNull());
   const draft = { to: "mali@example.com", cc: "", bcc: "b@example.com", subject: "สวัสดี", text: "Hi\nMe", html: "", answers: null, files: [] };
-  expect(calls("send")).toHaveLength(1);
+  // It never left.
+  expect(calls("send")).toEqual([]);
   expect(again.calls("send")).toEqual([{ account: 1, draft }]);
+});
+
+test("sending can be undone for a while, and a message that fails comes back", async () => {
+  UNDO.wait = 1_000_000;
+  const { mock, calls, user } = open();
+  await user.click(await button("New message"));
+  await user.type(screen.getByLabelText("To"), "sam@example.org");
+  fireEvent.input(screen.getByLabelText("Message"), { target: { innerHTML: "Hi" } });
+  await user.click(await button("Send"));
+  await screen.findByText("Sending…");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // It is kept in case Mochi ends now, and no other one takes its place.
+  expect(mock.draft).toContain("sam@example.org");
+  await user.click(await button("New message"));
+  await screen.findByText(/still being sent/);
+  await user.click(await button("Undo"));
+  await screen.findByRole("dialog", { name: "New message" });
+  expect(screen.getByLabelText<HTMLInputElement>("To").value).toBe("sam@example.org");
+  expect(screen.getByLabelText("Message").innerHTML).toBe("Hi");
+  expect(calls("send")).toEqual([]);
+
+  UNDO.wait = 0;
+  mock.failing.send = { signedOut: false, message: "No connection" };
+  await user.click(await button("Send"));
+  await within(await screen.findByRole("dialog")).findByText("No connection");
+  delete mock.failing.send;
+  await user.click(await button("Send"));
+  await screen.findByText("Sent", { selector: "[data-title]" });
+  expect(calls("send")).toHaveLength(2);
+  await waitFor(() => expect(mock.draft).toBeNull());
+});
+
+test("people are offered as an address is written", async () => {
+  const { mock, user } = open();
+  mock.mail.sent = [{ ...mock.mail.inbox[0]!, id: "s", from: "me@example.com", to: 'Marta <marta@example.org>, "Haddad, Lina" <lina@example.org>' }];
+  await message(/เชียงใหม่/);
+  await user.click(await button("New message"));
+  const to = screen.getByLabelText<HTMLInputElement>("To");
+  const offered = () => screen.queryAllByRole("option").filter((one) => one.closest("[aria-label=People]")).map((one) => one.textContent);
+  await user.type(to, "ma");
+  // First those that were written to.
+  await waitFor(() => expect(offered()).toEqual(["Martamarta@example.org", "Mali Suwanmali@example.com"]));
+  await user.keyboard("{ArrowDown}{Enter}");
+  expect(to.value).toBe("Mali Suwan <mali@example.com>, ");
+  await user.keyboard("ma");
+  expect(offered()).toEqual(["Martamarta@example.org"]);
+  await user.keyboard("{Escape}");
+  expect(offered()).toEqual([]);
+  await user.keyboard("{Backspace}{Backspace}hadd{Tab}");
+  expect(to.value).toBe('Mali Suwan <mali@example.com>, "Haddad, Lina" <lina@example.org>, ');
+  await user.keyboard("news");
+  await user.click(await screen.findByText("news@bakery.example"));
+  expect(to.value).toMatch(/, The Bakery <news@bakery.example>, $/);
+});
+
+test("a signature goes under what is written, and above what is quoted", async () => {
+  const { calls, user } = open();
+  await user.click(await button("Settings"));
+  const editor = await screen.findByRole("textbox", { name: "Signature of me@example.com" });
+  await user.click(editor);
+  // Not a key for the search here.
+  await user.keyboard("/");
+  expect(document.activeElement).toBe(editor);
+  fireEvent.input(editor, { target: { innerHTML: "<b>Sam</b><div>Rivera Studio</div>" } });
+  expect(calls("set_signature")).toEqual([]);
+  await user.click(await button(/^Inbox/));
+  await waitFor(() => expect(calls("set_signature")).toEqual([{ account: 1, signature: "<b>Sam</b><div>Rivera Studio</div>" }]));
+
+  await user.click(await button("New message"));
+  const written = () => asText(screen.getByLabelText("Message").innerHTML);
+  expect(written()).toMatch(/^\n\nSam\nRivera Studio\n*$/);
+  // It alone is nothing to lose.
+  await user.click(await button("Discard"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await user.click(await message(/เชียงใหม่/));
+  await user.click(await button("Reply"));
+  await screen.findByRole("dialog", { name: "Reply" });
+  expect(written()).toMatch(/^\n\nSam\nRivera Studio\n\n\nOn .* wrote:\n> จอง/);
+
+  // The other account has its own.
+  await user.click(await button("Discard"));
+  await user.click(await button("Rivera Studio"));
+  await user.click(await button("New message"));
+  expect(written()).not.toContain("Sam");
 });
 
 test("a reply quotes the message, and is discarded only after a question", async () => {

@@ -91,6 +91,11 @@ const SEALS_ACCOUNTS: usize = 7;
 /// The name of the setting that holds the message being written.
 const DRAFT: &str = "draft";
 
+/// The name of the setting that holds the signature of an account.
+fn signature(account: AccountId) -> String {
+    format!("signature {account}")
+}
+
 pub struct Store {
     db: Mutex<Connection>,
     vault: Vault,
@@ -134,8 +139,10 @@ impl Store {
             else {
                 return Ok(None);
             };
+            let id = row.get(0)?;
             Ok(Some(Account {
-                id: row.get(0)?,
+                id,
+                signature: self.sealed(db, &signature(id))?.unwrap_or_default(),
                 email,
                 notify: row.get(2)?,
                 name,
@@ -185,6 +192,7 @@ impl Store {
     pub fn remove_account(&self, account: AccountId) -> Result<()> {
         let db = self.db();
         db.execute("DELETE FROM account WHERE id = ?1", [account])?;
+        db.execute("DELETE FROM setting WHERE name = ?1", [signature(account)])?;
         // What was deleted would otherwise stay in the file. The account is gone even if this fails.
         if let Err(problem) = db.execute_batch("VACUUM") {
             eprintln!("could not clear what was deleted: {problem}");
@@ -321,29 +329,41 @@ impl Store {
 
     /// The message being written, as the window left it.
     pub fn draft(&self) -> Result<Option<String>> {
-        let sealed = self.setting(DRAFT)?;
-        let content = sealed.and_then(|sealed| {
+        self.sealed(&self.db(), DRAFT)
+    }
+
+    pub fn save_draft(&self, draft: Option<&str>) -> Result<()> {
+        self.save_sealed(DRAFT, draft)
+    }
+
+    pub fn set_signature(&self, account: AccountId, text: &str) -> Result<()> {
+        self.save_sealed(
+            &signature(account),
+            Some(text).filter(|text| !text.is_empty()),
+        )
+    }
+
+    /// A setting that is encrypted. None if it was saved with a key that is gone.
+    fn sealed(&self, db: &Connection, name: &str) -> Result<Option<String>> {
+        let content = setting(db, name)?.and_then(|sealed| {
             let sealed = BASE64_STANDARD.decode(sealed).ok()?;
             String::from_utf8(self.vault.unseal(&sealed)?).ok()
         });
         Ok(content)
     }
 
-    pub fn save_draft(&self, draft: Option<&str>) -> Result<()> {
-        if let Some(draft) = draft {
-            let sealed = self.vault.seal(draft.as_bytes());
-            return self.save_setting(DRAFT, &BASE64_STANDARD.encode(sealed));
+    fn save_sealed(&self, name: &str, content: Option<&str>) -> Result<()> {
+        if let Some(content) = content {
+            let sealed = self.vault.seal(content.as_bytes());
+            return self.save_setting(name, &BASE64_STANDARD.encode(sealed));
         }
         let query = "DELETE FROM setting WHERE name = ?1";
-        self.db().execute(query, [DRAFT])?;
+        self.db().execute(query, [name])?;
         Ok(())
     }
 
     pub fn setting(&self, name: &str) -> Result<Option<String>> {
-        let query = "SELECT value FROM setting WHERE name = ?1";
-        self.db()
-            .query_row(query, [name], |row| row.get(0))
-            .optional()
+        setting(&self.db(), name)
     }
 
     pub fn save_setting(&self, name: &str, value: &str) -> Result<()> {
@@ -354,6 +374,11 @@ impl Store {
         )?;
         Ok(())
     }
+}
+
+fn setting(db: &Connection, name: &str) -> Result<Option<String>> {
+    let query = "SELECT value FROM setting WHERE name = ?1";
+    db.query_row(query, [name], |row| row.get(0)).optional()
 }
 
 /// Who an account is of. Text, as the column is from before it was encrypted.
@@ -651,6 +676,7 @@ mod tests {
         };
         store.save_messages(1, Folder::Inbox, &[secret]).unwrap();
         store.save_draft(Some("Secret draft")).unwrap();
+        store.set_signature(1, "Secret signature").unwrap();
         drop(store);
         let file = std::fs::read(&path).unwrap();
         assert!(!file.windows(6).any(|part| part == b"Secret"));
@@ -662,7 +688,9 @@ mod tests {
         assert!(store.messages(1, Folder::Inbox).unwrap().is_empty());
         // Nothing of an account that was removed stays in the file.
         let account = store.add_account("gone@example.com").unwrap();
+        store.set_signature(account, "gone").unwrap();
         store.remove_account(account).unwrap();
+        assert_eq!(store.setting(&signature(account)).unwrap(), None);
         let file = std::fs::read(&path).unwrap();
         assert!(!file.windows(5).any(|part| part == b"gone@"));
         assert_eq!(store.draft().unwrap(), None);
@@ -671,7 +699,13 @@ mod tests {
         drop(store);
 
         let store = open(1).unwrap();
-        assert_eq!(store.accounts().unwrap()[0].email, "a@x");
+        let account = &store.accounts().unwrap()[0];
+        assert_eq!(
+            (&*account.email, &*account.signature),
+            ("a@x", "Secret signature")
+        );
+        store.set_signature(1, "").unwrap();
+        assert_eq!(store.accounts().unwrap()[0].signature, "");
         let saved = &store.messages(1, Folder::Inbox).unwrap()[0];
         assert_eq!(
             [&saved.from, &saved.to, &saved.subject, &saved.preview],

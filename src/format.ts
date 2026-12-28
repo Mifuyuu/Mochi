@@ -1,5 +1,5 @@
 /** Commas in quotes are part of a name. */
-const each = (addresses: string) => addresses.match(/("[^"]*"|[^,"])+/g) ?? [];
+export const each = (addresses: string) => addresses.match(/("[^"]*"|[^,"])+/g) ?? [];
 
 /** The names in a list of addresses, or the address of those without one. */
 export function names(addresses: string): string {
@@ -20,6 +20,10 @@ export function sender(from: string): { name: string; address: string } {
   const address = /<([^<>\s@]+@[^<>\s@]+)>\s*$/.exec(outside)?.[1] ?? from.trim();
   return { name: names(from), address };
 }
+
+/** The first in a list of addresses that is none, which Rust would refuse too. */
+export const wrong = (addresses: string) =>
+  each(addresses).map((one) => one.trim()).find((one) => one && !/^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(sender(one).address));
 
 /** An address in the name of a sender that is from another domain than the message. */
 export function claimed(from: string): string | null {

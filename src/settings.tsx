@@ -19,6 +19,7 @@ import {
 } from "./components/ui/alert-dialog";
 import { Button } from "./components/ui/button";
 import { Switch } from "./components/ui/switch";
+import { Editor } from "./editor";
 import { hide, isHidden } from "./mochi";
 import { newer, updates } from "./queries";
 import { sweep } from "./sweep";
@@ -149,6 +150,15 @@ export function Settings(props: {
             );
           })}
         </Section>
+        <Section title="Signatures">
+          {props.accounts.map((account) => (
+            <Signature
+              key={account.id}
+              account={account}
+              onSave={(signature) => change.mutate(() => api.setSignature(account.id, signature))}
+            />
+          ))}
+        </Section>
         <Section title="Messages">
           <Row
             title="Always show pictures from the web"
@@ -254,6 +264,32 @@ function Row(props: { icon?: ReactNode; title: string; note: ReactNode; children
         <p className="text-xs break-words text-muted-foreground">{note}</p>
       </div>
       {children}
+    </div>
+  );
+}
+
+function Signature({ account, onSave }: { account: api.Account; onSave: (signature: string) => void }) {
+  // The editor keeps its own text.
+  const [start] = useState(account.signature);
+  const [saved, setSaved] = useState(start);
+  const [written, setWritten] = useState(start);
+  return (
+    <div className="flex flex-col gap-3 p-4">
+      <div>
+        <p className="truncate text-sm font-medium">{account.email}</p>
+        <p className="text-xs text-muted-foreground">Goes under the messages you write from this address.</p>
+      </div>
+      <div
+        className="flex h-36 flex-col overflow-hidden rounded-md border focus-within:border-ring"
+        // Saved when the user goes elsewhere.
+        onBlur={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget) || written === saved) return;
+          setSaved(written);
+          onSave(written);
+        }}
+      >
+        <Editor label={`Signature of ${account.email}`} start={start} focused={false} disabled={false} onChange={setWritten} />
+      </div>
     </div>
   );
 }

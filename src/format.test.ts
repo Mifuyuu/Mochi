@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 
-import { claimed, fileSize, names, recipients, sender, shortDate } from "./format";
+import { claimed, fileSize, names, recipients, sender, shortDate, wrong } from "./format";
+import { people } from "./recipients";
 
 test("names are taken from addresses", () => {
   expect(names("Mali <mali@example.com>")).toBe("Mali");
@@ -58,4 +59,25 @@ test("sizes of files are short", () => {
   expect([0, 999, 1500, 812_000, 1_300_000, 26_214_400].map(fileSize)).toEqual([
     "0 B", "999 B", "1.5 KB", "793 KB", "1.2 MB", "25 MB",
   ]);
+});
+
+test("what is no address is found in a list", () => {
+  expect(wrong('Mali <mali@example.com>, "Haddad, Lina" <lina@example.org>, ')).toBeUndefined();
+  expect(wrong("mali@example.com, bob")).toBe("bob");
+  expect(wrong("Bob <bob@localhost>")).toBe("Bob <bob@localhost>");
+});
+
+test("people are those written to and those who wrote, without robots and false senders", () => {
+  const mail = (from: string, to = "", more = {}) =>
+    ({ id: from + to, from, domain: null, doubtful: false, to, subject: "", preview: "", received: 1, unread: false, starred: false, important: false, inbox: true, spam: false, trashed: false, ...more });
+  const sent = [mail("me@x.org", "b@x.org, Me <ME@x.org>, undisclosed-recipients:;")];
+  const received = [
+    mail("Bea <b@x.org>"),
+    mail("Shop <no-reply@shop.org>"),
+    mail("Bank <a@evil.org>", "", { doubtful: true }),
+    mail("Bank <s@evil.org>", "", { spam: true }),
+    mail('"help@bank.org" <c@evil.org>'),
+    mail("Haddad, Lina <l@x.org>"),
+  ];
+  expect(people(sent, received, "me@x.org")).toEqual(["Bea <b@x.org>", '"Haddad, Lina" <l@x.org>']);
 });

@@ -9,7 +9,7 @@ export function useShortcuts(keys: Record<string, (() => void) | false>) {
     const press = (event: KeyboardEvent) => {
       const busy =
         event.target instanceof Element &&
-        event.target.closest("input, textarea, [role=dialog], [role=alertdialog], [role=menu]");
+        event.target.closest("input, textarea, [role=textbox], [role=dialog], [role=alertdialog], [role=menu]");
       if (busy || event.defaultPrevented || event.repeat || event.altKey || event.shiftKey) return;
       // Its place on the keyboard, if it types another script such as Thai.
       const key = /^[a-z]$/i.test(event.key) ? event.key : event.code.replace("Key", "");

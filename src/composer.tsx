@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Loader2, Maximize2, Minimize2, Paperclip, SendHorizontal, X } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import * as api from "./api";
@@ -16,8 +16,9 @@ import {
 } from "./components/ui/alert-dialog";
 import { Button } from "./components/ui/button";
 import { Editor } from "./editor";
-import { fileSize } from "./format";
+import { fileSize, wrong } from "./format";
 import { cn } from "./lib/utils";
+import { Recipients } from "./recipients";
 import { Tip } from "./tip";
 import { asHtml, outgoing } from "./rich-text";
 
@@ -29,6 +30,9 @@ type Chosen = Omit<api.Draft["files"][number], "data"> & { size: number; file: F
 export type Beginning = Omit<api.Draft, "files" | "html"> & { title: "New message" | "Reply" | "Forward"; files?: Chosen[] };
 /** `start` is the HTML it began with, such as the quote in a reply. */
 export type Writing = Omit<Beginning, "text"> & { account: number; html: string; start: string; files: Chosen[] };
+
+/** The milliseconds in which sending can be undone. An object, so that tests need not wait. */
+export const UNDO = { wait: 5000 };
 
 /** What Gmail allows, for all files together. */
 const MAX_FILES = 25 * 1024 * 1024;
@@ -85,6 +89,8 @@ export function Composer(props: {
   from: string;
   onClose: () => void;
   onSent: () => void;
+  /** Whether the message is on its way. It then stays here, hidden, and comes back if that fails. */
+  onLeaving: (leaving: boolean) => void;
 }) {
   const [draft, setDraft] = useState(props.draft);
   const [copies, setCopies] = useState(!!(draft.cc || draft.bcc));
@@ -103,9 +109,43 @@ export function Composer(props: {
     onSuccess: () => {
       close();
       props.onSent();
-      toast("Sent");
+      toast("Sent", { id: "send", duration: undefined, action: undefined });
     },
+    onError: () => toast.dismiss("send"),
   });
+  const [waiting, setWaiting] = useState(false);
+  const [refused, setRefused] = useState<string>();
+  const leaving = waiting || sending.isPending;
+  const send = () => {
+    const one = wrong(draft.to) ?? wrong(draft.cc) ?? wrong(draft.bcc);
+    setRefused(one && `“${one}” is not an email address.`);
+    if (one) return;
+    sending.reset();
+    setWaiting(true);
+    toast("Sending…", {
+      id: "send",
+      duration: Infinity,
+      action: { label: "Undo", onClick: () => setWaiting(false) },
+    });
+  };
+  const { mutate } = sending;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => {
+      setWaiting(false);
+      toast("Sending…", { id: "send", duration: Infinity, action: undefined });
+      mutate();
+    }, UNDO.wait);
+    // Also when the account goes. What is written is still kept then.
+    return () => clearTimeout(timer);
+  }, [waiting, mutate]);
+  const { onLeaving } = props;
+  useEffect(() => {
+    onLeaving(leaving);
+    return () => {
+      onLeaving(false);
+    };
+  }, [leaving, onLeaving]);
 
   const to = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -130,13 +170,19 @@ export function Composer(props: {
     ? "Mochi was closed since. Attach the crossed out files again, or remove them."
     : tooLarge
       ? "Gmail sends at most 25 MB of files."
-      : sending.error?.message;
+      : (refused ?? sending.error?.message);
 
-  const field = (name: "to" | "cc" | "bcc" | "subject") => ({
-    value: draft[name],
-    disabled: sending.isPending,
-    onChange: (event: { target: { value: string } }) => change({ [name]: event.target.value }),
-  });
+  const line = (label: string, name: "to" | "cc" | "bcc") => (
+    <Recipients
+      label={label}
+      input={name === "to" ? to : undefined}
+      value={draft[name]}
+      disabled={sending.isPending}
+      account={draft.account}
+      own={props.from}
+      onChange={(value) => change({ [name]: value })}
+    />
+  );
   const { title } = draft;
   const written =
     draft.html !== draft.start ||
@@ -148,6 +194,7 @@ export function Composer(props: {
     <section
       role="dialog"
       aria-label={title}
+      hidden={leaving}
       className={cn(
         "fixed z-10 flex flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-xl",
         "transition-[right,bottom,width,height] duration-200 ease-out motion-reduce:transition-none",
@@ -187,7 +234,7 @@ export function Composer(props: {
         className="flex min-h-0 flex-1 flex-col"
         onSubmit={(event) => {
           event.preventDefault();
-          sending.mutate();
+          send();
         }}
         // Enter in a line above must not send what is not finished.
         onKeyDown={(event) => {
@@ -195,9 +242,7 @@ export function Composer(props: {
         }}
       >
         <div className={ROW}>
-          <Line label="To">
-            <input ref={to} className={INPUT} {...field("to")} />
-          </Line>
+          {line("To", "to")}
           {!copies && (
             <Button type="button" variant="ghost" size="xs" aria-label="Cc and Bcc" onClick={() => setCopies(true)}>
               Cc/Bcc
@@ -206,24 +251,23 @@ export function Composer(props: {
         </div>
         {copies && (
           <>
-            <div className={ROW}>
-              <Line label="Cc">
-                <input className={INPUT} {...field("cc")} />
-              </Line>
-            </div>
-            <div className={ROW}>
-              <Line label="Bcc">
-                <input className={INPUT} {...field("bcc")} />
-              </Line>
-            </div>
+            <div className={ROW}>{line("Cc", "cc")}</div>
+            <div className={ROW}>{line("Bcc", "bcc")}</div>
           </>
         )}
         <div className={ROW}>
-          <Line label="Subject">
-            <input className={INPUT} {...field("subject")} />
-          </Line>
+          <label className="flex min-w-0 flex-1 items-center gap-2 px-4">
+            <span className="w-14 shrink-0 text-xs text-muted-foreground">Subject</span>
+            <input
+              className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none"
+              value={draft.subject}
+              disabled={sending.isPending}
+              onChange={(event) => change({ subject: event.target.value })}
+            />
+          </label>
         </div>
         <Editor
+          label="Message"
           start={props.draft.html}
           focused={!!props.draft.to}
           disabled={sending.isPending}
@@ -301,14 +345,4 @@ export function Composer(props: {
   );
 }
 
-const ROW = "flex shrink-0 items-center border-b pr-3 focus-within:border-ring";
-const INPUT = "h-9 min-w-0 flex-1 bg-transparent text-sm outline-none";
-
-function Line({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="flex min-w-0 flex-1 items-center gap-2 px-4">
-      <span className="w-14 shrink-0 text-xs text-muted-foreground">{label}</span>
-      {children}
-    </label>
-  );
-}
+const ROW = "relative flex shrink-0 items-center border-b pr-3 focus-within:border-ring";

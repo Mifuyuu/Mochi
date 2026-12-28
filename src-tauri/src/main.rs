@@ -318,6 +318,18 @@ async fn set_account_notify(
 }
 
 #[tauri::command]
+async fn set_signature(
+    app: Shared<'_>,
+    account: AccountId,
+    signature: String,
+) -> Result<(), Error> {
+    blocking(app, move |_, service| {
+        service.set_signature(account, &signature)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn autostart(app: Shared<'_>) -> Result<bool, Error> {
     blocking(app, |_, _| autostart::is_on().map_err(Error::Failed)).await
 }
@@ -411,6 +423,7 @@ fn main() {
             updates,
             set_updates,
             set_account_notify,
+            set_signature,
             autostart,
             set_autostart,
             theme,

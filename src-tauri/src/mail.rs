@@ -17,6 +17,8 @@ pub struct Account {
     pub picture: String,
     /// Whether new mail may show a notification.
     pub notify: bool,
+    /// What goes under new messages, as HTML from the editor of the window, or empty.
+    pub signature: String,
 }
 
 /// Who signed in. The name and picture are as in [`Account`].

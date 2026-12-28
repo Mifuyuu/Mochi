@@ -9,6 +9,8 @@ export type Account = {
   picture: string;
   /** Whether new mail may show a notification. */
   notify: boolean;
+  /** What goes under new messages, as HTML from the editor, or empty. */
+  signature: string;
 };
 export type Folder = "inbox" | "starred" | "important" | "sent" | "archive" | "spam" | "trash";
 export type Message = {
@@ -113,6 +115,8 @@ export const autostart = () => invoke<boolean>("autostart");
 export const setAutostart = (on: boolean) => invoke("set_autostart", { on });
 export const setAccountNotify = (account: number, notify: boolean) =>
   invoke("set_account_notify", { account, notify });
+export const setSignature = (account: number, signature: string) =>
+  invoke("set_signature", { account, signature });
 export type Theme = "system" | "dark" | "light";
 /** Whether Mochi looks for newer versions and installs them by itself. */
 export const updates = () => invoke<boolean>("updates");

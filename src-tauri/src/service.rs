@@ -155,6 +155,10 @@ impl Service {
         self.store.set_notify(account, notify).map_err(storage)
     }
 
+    pub fn set_signature(&self, account: AccountId, text: &str) -> Result<(), Error> {
+        self.store.set_signature(account, text).map_err(storage)
+    }
+
     pub fn body(&self, account: AccountId, id: &MessageId) -> Result<Body, Error> {
         self.server.body(&self.email(account)?, id)
     }

@@ -60,6 +60,7 @@ function nodeAt(text: Node, { before, atStart }: Place): [Node, number] | null {
 export function Editor(props: {
   /** What it begins with. It keeps its own text after that. */
   start: string;
+  label: string;
   /** Whether to begin writing at once. */
   focused: boolean;
   disabled: boolean;
@@ -180,7 +181,7 @@ export function Editor(props: {
         ref={text}
         role="textbox"
         aria-multiline
-        aria-label="Message"
+        aria-label={props.label}
         contentEditable={!props.disabled}
         className="written min-h-0 flex-1 cursor-text overflow-y-auto px-4 py-3 text-sm leading-6 break-words outline-none select-text"
         onInput={(event) => {
