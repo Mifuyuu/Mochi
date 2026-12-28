@@ -89,7 +89,9 @@ And also:
 - **No waiting.** The list changes the moment you press, and what you move can be moved back with Undo.
 - **New mail by itself.** Mochi looks every minute and notifies you for the accounts you choose, also while its window is closed. Its icon near the clock opens it again. It can start with the computer.
 - **Files.** Save what you receive, and send up to 25 MB.
-- **Text with style.** Bold, italic, underline, lists, quotes and links.
+- **Time to think again.** A message waits 5 seconds before it leaves, so you can take it back.
+- **People, as you write.** Mochi offers those you wrote to lately, and those who wrote to you.
+- **Text with style.** Bold, italic, underline, lists, quotes and links, and a signature for each account.
 - **Updates** once a day, installed while the window is closed. Only installers signed by the developer are accepted, and you can turn this off.
 
 ### Keys
@@ -109,9 +111,8 @@ They work with a Thai keyboard too. A right-click on a message offers what sorts
 - Messages of one conversation shown together
 - One inbox for all accounts
 - Your own labels
-- Signatures, and colors or pictures in the text you write
-- Addresses offered as you write them
-- Sending later, or taking back what you just sent
+- Colors or pictures in the text you write
+- Sending later
 - Whole messages without internet: only the lists are kept
 
 ## Privacy
@@ -121,7 +122,7 @@ They work with a Thai keyboard too. A right-click on a message offers what sorts
 - **Messages cannot run anything.** They are cleaned, then shown in a frame without scripts or network access. Links show where they lead before they open.
 - **False senders stand out.** The real address of a sender always shows in full. Mochi warns if the name contains another address, or if Gmail could not confirm the sender. It cannot find every trick, so stay careful.
 - **Fewer trackers.** Pictures from the web stay hidden until you ask for them, or turn them on for all messages in Settings. A sender can then tell that you opened a message. Invisible pictures are never loaded. An optional [Cloudflare Worker](#hide-your-address-from-senders) hides your internet address from them.
-- **What is saved here is encrypted.** Mochi keeps your accounts, senders, subjects, previews and the message you are writing on your computer, with the key in Windows Credential Manager. A harmful program that runs as you could still get everything. Encrypt your drive too, for example with BitLocker.
+- **What is saved here is encrypted.** Mochi keeps your accounts, signatures, senders, subjects, previews and the message you are writing on your computer, with the key in Windows Credential Manager. A harmful program that runs as you could still get everything. Encrypt your drive too, for example with BitLocker.
 
 The whole of it is in the [privacy policy](PRIVACY.md).
 
