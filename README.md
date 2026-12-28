@@ -71,7 +71,7 @@ After that, Mochi keeps itself up to date. It runs on Windows 11. A Mac version 
       <source media="(prefers-color-scheme: dark)" srcset="assets/readme/themes-dark.webp">
       <img src="assets/readme/themes-light.webp" alt="The window, half in light and half in dark">
     </picture>
-    <p><b>Light and dark</b><br>Follows your system, or what you choose in Settings. A wave of soft light brings the change.</p>
+    <p><b>Light and dark</b><br>Follows your system, or what you choose in Settings. Messages follow too, and one press shows their original colors. A wave of soft light brings the change.</p>
   </td>
   <td width="50%" valign="top">
     <picture>
