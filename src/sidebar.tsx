@@ -111,7 +111,7 @@ export function Sidebar(props: {
       </div>
       {props.newer && (
         <Tip text="Mochi closes and opens again" side="right">
-          <button type="button" className={cn(ITEM, "font-medium")} disabled={props.updating} onClick={props.onUpdate}>
+          <button type="button" className={cn(ITEM, "mb-1 font-medium")} disabled={props.updating} onClick={props.onUpdate}>
             <Download /> {props.updating ? "Updating…" : `Update to ${props.newer}`}
           </button>
         </Tip>
