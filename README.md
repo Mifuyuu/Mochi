@@ -149,7 +149,7 @@ The installers on [the releases page](https://github.com/Mifuyuu/Mochi/releases)
 1. In the [Google Cloud console](https://console.cloud.google.com), create a project and enable the **Gmail API**.
 2. Set up the OAuth consent screen for external users. Add the scopes `https://www.googleapis.com/auth/gmail.modify` and `https://www.googleapis.com/auth/userinfo.profile` (for the name and picture of the account), and your own address as a test user.
 3. Create an OAuth client of the type **Desktop app** and download its JSON file.
-4. Save it as `%LOCALAPPDATA%\Mochi Mail\oauth-client.json`. Create the folder if it is not there, and never put this file in the repository.
+4. Save it as `%LOCALAPPDATA%\Mochi\data\oauth-client.json`. Create the folder if it is not there, and never put this file in the repository.
 
 While the project is in Testing, Google signs you out after 7 days. Set it to **In production** to end that, then sign in once more. Without a review by Google, everyone first sees a warning, and at most 100 people can sign in.
 

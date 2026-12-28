@@ -7,14 +7,15 @@ pub const QUIET: &str = "--background";
 pub const SHOWN: &str = "--shown";
 
 #[cfg(windows)]
-pub use windows::{is_on, set};
+pub use windows::{is_on, rename, set};
 
 #[cfg(windows)]
 mod windows {
     use windows_registry::{CURRENT_USER, Key, Result};
 
-    /// Not "Mochi", which other apps of that name may use.
-    const NAME: &str = "Mochi Mail";
+    const NAME: &str = "Mochi";
+    /// The name until 0.2.8.
+    const OLD: &str = "Mochi Mail";
 
     struct Keys {
         run: Key,
@@ -28,6 +29,19 @@ mod windows {
                 run: CURRENT_USER.create(format!(r"{folder}\Run"))?,
                 approved: CURRENT_USER.create(format!(r"{folder}\Explorer\StartupApproved\Run"))?,
             })
+        }
+
+        /// With what the user turned off in Windows.
+        fn rename(&self) -> Result<()> {
+            let Ok(command) = self.run.get_string(OLD) else {
+                return Ok(());
+            };
+            if let Ok(value) = self.approved.get_value(OLD) {
+                self.approved.set_value(NAME, &value)?;
+                self.approved.remove_value(OLD)?;
+            }
+            self.run.set_string(NAME, command)?;
+            self.run.remove_value(OLD)
         }
 
         fn is_on(&self, command: &str) -> bool {
@@ -56,6 +70,11 @@ mod windows {
     fn command() -> std::result::Result<String, String> {
         let program = std::env::current_exe().map_err(|e| e.to_string())?;
         Ok(format!(r#""{}" {}"#, program.display(), super::QUIET))
+    }
+
+    /// Gives what an earlier version set its new name.
+    pub fn rename() -> std::result::Result<(), String> {
+        keys()?.rename().map_err(|e| e.to_string())
     }
 
     pub fn is_on() -> std::result::Result<bool, String> {
@@ -89,6 +108,16 @@ mod windows {
             assert!(keys.is_on("a"));
             keys.set(None).unwrap();
             assert!(!keys.is_on("a"));
+
+            // From an earlier version: on, then turned off in Windows.
+            keys.run.set_string(OLD, "a").unwrap();
+            keys.rename().unwrap();
+            assert!(keys.is_on("a"));
+            keys.run.set_string(OLD, "a").unwrap();
+            keys.approved.set_bytes(OLD, binary, &turned_off).unwrap();
+            keys.rename().unwrap();
+            assert!(!keys.is_on("a") && keys.run.get_string(NAME).is_ok());
+            assert!(keys.run.get_type(OLD).is_err() && keys.approved.get_type(OLD).is_err());
             CURRENT_USER.remove_tree(&folder).unwrap();
         }
     }
@@ -98,6 +127,11 @@ mod windows {
 #[cfg(not(windows))]
 pub fn is_on() -> Result<bool, String> {
     Err("Mochi cannot start with a Mac yet.".into())
+}
+
+#[cfg(not(windows))]
+pub fn rename() -> Result<(), String> {
+    Ok(())
 }
 
 #[cfg(not(windows))]

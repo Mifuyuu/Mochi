@@ -19,7 +19,8 @@ mod watch;
 mod web;
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -497,6 +498,9 @@ fn main() {
             }
         })
         .setup(move |app| {
+            if let Err(error) = autostart::rename() {
+                eprintln!("starting with the computer keeps its old name: {error}");
+            }
             let works = app.state::<Arc<App>>().service.is_ok();
             let stays = works
                 && add_tray(app.handle())
@@ -678,6 +682,9 @@ fn is_ours(address: &Url) -> bool {
 }
 
 fn open_service() -> Result<Service, String> {
+    // AI apps start others at any time. Two at once could each make a key, or open the folder that the
+    // other is moving. Held until the end of this function.
+    let _alone = alone().map_err(|e| format!("Mochi could not wait for another Mochi: {e}"))?;
     let folder = data_folder().ok_or("The folder for app data was not found.")?;
     let path = folder.join("mail.db");
     let store = std::fs::create_dir_all(&folder)
@@ -688,19 +695,71 @@ fn open_service() -> Result<Service, String> {
     Ok(Service::new(gmail, store))
 }
 
-fn data_folder() -> Option<PathBuf> {
-    let parent = if cfg!(windows) {
-        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?
+/// Waits until no other Mochi is opening what is saved. Dropping the file lets the next one go on.
+fn alone() -> std::io::Result<File> {
+    let folder = app_data().unwrap_or_default().join("Mochi");
+    std::fs::create_dir_all(&folder)?;
+    let file = File::create(folder.join("data.lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+
+fn app_data() -> Option<PathBuf> {
+    if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
     } else {
-        std::env::home_dir()?.join("Library/Application Support")
-    };
-    // Not "Mochi", which other apps of that name may use.
-    Some(parent.join("Mochi Mail"))
+        Some(std::env::home_dir()?.join("Library/Application Support"))
+    }
+}
+
+fn data_folder() -> Option<PathBuf> {
+    let parent = app_data()?;
+    // Not `Mochi` itself, where the installer puts the program.
+    let new = parent.join("Mochi").join("data");
+    Some(moved(parent.join("Mochi Mail"), new))
+}
+
+/// The new folder, with what was saved in the old one until 0.2.8. If something has a file in there
+/// open, the old one stays in use until the next start.
+fn moved(old: PathBuf, new: PathBuf) -> PathBuf {
+    let has_mail = |folder: &Path| folder.join("mail.db").exists();
+    if has_mail(&old) && !has_mail(&new) {
+        let _ = std::fs::create_dir_all(new.parent().unwrap_or(&new));
+        if std::fs::rename(&old, &new).is_err() {
+            return old;
+        }
+    }
+    new
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mail_from_an_earlier_version_moves_to_the_new_folder() {
+        let parent = std::env::temp_dir().join(format!("mochi-move-{}", std::process::id()));
+        let (old, new) = (parent.join("Mochi Mail"), parent.join("Mochi").join("data"));
+        let folder = || moved(old.clone(), new.clone());
+        assert_eq!(folder(), new);
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("mail.db"), "mail").unwrap();
+        // Windows does not move a folder with an open file.
+        #[cfg(windows)]
+        {
+            let open = std::fs::File::open(old.join("mail.db")).unwrap();
+            assert_eq!(folder(), old);
+            drop(open);
+        }
+        assert_eq!(folder(), new);
+        assert!(!old.exists());
+        // What is in the new one is never replaced.
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("mail.db"), "other").unwrap();
+        assert_eq!(folder(), new);
+        assert_eq!(std::fs::read(new.join("mail.db")).unwrap(), b"mail");
+        std::fs::remove_dir_all(&parent).unwrap();
+    }
 
     #[test]
     fn the_window_stays_with_the_app() {

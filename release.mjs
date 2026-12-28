@@ -12,7 +12,7 @@ const REPO = "Mifuyuu/Mochi";
 // Never in the repository. Without it, copies that are installed can never be updated again.
 const KEY = join(homedir(), ".tauri", "mochi.key");
 // Neither is this. `build.rs` puts it in the program, so that people can sign in.
-const CLIENT = join(process.env.LOCALAPPDATA, "Mochi Mail", "oauth-client.json");
+const CLIENT = process.env.MOCHI_CLIENT ?? join(process.env.LOCALAPPDATA, "Mochi", "data", "oauth-client.json");
 
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 const file = `Mochi_${version}_x64-setup.exe`;

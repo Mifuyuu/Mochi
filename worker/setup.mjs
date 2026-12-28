@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
 const parent = process.platform === "win32" ? process.env.LOCALAPPDATA : join(homedir(), "Library/Application Support");
-const file = join(parent, "Mochi Mail", "picture-proxy.json");
+const file = join(parent, "Mochi", "data", "picture-proxy.json");
 // Setting up again keeps the key.
 const key = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).key : randomBytes(32).toString("hex");
 
