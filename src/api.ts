@@ -9,6 +9,8 @@ export type Account = {
   picture: string;
   /** Whether new mail may show a notification. */
   notify: boolean;
+  /** Whether AI apps may see it, once they may use mail at all. */
+  ai: boolean;
   /** What goes under new messages, as HTML from the editor, or empty. */
   signature: string;
 };
@@ -127,6 +129,12 @@ export const setAccountNotify = (account: number, notify: boolean) =>
   invoke("set_account_notify", { account, notify });
 export const setSignature = (account: number, signature: string) =>
   invoke("set_signature", { account, signature });
+export const setAccountAi = (account: number, ai: boolean) => invoke("set_account_ai", { account, ai });
+/** A message that an AI app wrote for the user to send, as plain text. */
+export type AiDraft = Pick<Draft, "to" | "cc" | "subject" | "text" | "answers"> & { id: number; account: number };
+/** Oldest first. */
+export const aiDrafts = () => invoke<AiDraft[]>("ai_drafts");
+export const deleteAiDraft = (id: number) => invoke("delete_ai_draft", { id });
 /** What AI apps may do with the mail. */
 export type Access = "off" | "read" | "sort";
 /** A key for an AI app. Of the key itself only the last letters are known, as `hint`. */

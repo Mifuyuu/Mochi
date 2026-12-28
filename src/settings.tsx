@@ -1,5 +1,5 @@
 import { type UseQueryResult, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, BellOff, type LucideIcon, Monitor, Moon, Signature, Sun, Trash2 } from "lucide-react";
+import { Bell, BellOff, Bot, BotOff, type LucideIcon, Monitor, Moon, Signature, Sun, Trash2 } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { toast } from "sonner";
 
@@ -36,7 +36,7 @@ const THEMES: [api.Theme, string, LucideIcon][] = [
 const ACCESS: [api.Access, string][] = [
   ["off", "Off"],
   ["read", "Read"],
-  ["sort", "Read and sort"],
+  ["sort", "Read, sort and draft"],
 ];
 
 export function Settings(props: {
@@ -114,7 +114,7 @@ export function Settings(props: {
         </Section>
         <Section title="Accounts">
           {props.accounts.map((account) => {
-            const { id, email, name, notify } = account;
+            const { id, email, name, notify, ai: seen } = account;
             return (
               <Row
                 key={id}
@@ -152,6 +152,21 @@ export function Settings(props: {
                     change.mutate(() => api.setAccountNotify(id, !notify));
                   }}
                 />
+                {ai.data && ai.data.access !== "off" && (
+                  <Tool
+                    icon={seen ? Bot : BotOff}
+                    name={`Let AI apps see ${email}`}
+                    pressed={seen}
+                    on=""
+                    disabled={change.isPending}
+                    onClick={() => {
+                      client.setQueryData<api.Account[]>(["accounts"], (accounts) =>
+                        accounts?.map((account) => (account.id === id ? { ...account, ai: !seen } : account)),
+                      );
+                      change.mutate(() => api.setAccountAi(id, !seen));
+                    }}
+                  />
+                )}
                 <SignOut email={email} busy={props.signingOut !== null} onSignOut={() => props.onSignOut(id)} />
               </Row>
             );
@@ -176,7 +191,7 @@ export function Settings(props: {
         <Section title="AI apps">
           <Row
             title="Let AI apps use your mail"
-            note="An app that you connect gets what it reads, and so does the company behind its AI. No app can send mail or delete it for good. A message can try to trick an AI, so look at what it does."
+            note="An app that you connect gets what it reads, and so does the company behind its AI. It cannot send mail or delete it for good. A message can try to trick an AI, so look at what it does. To hide an account, press the robot next to it above."
           >
             <Choice
               name="Let AI apps use your mail"

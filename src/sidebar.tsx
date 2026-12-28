@@ -1,4 +1,4 @@
-import { Archive, Download, Inbox, type LucideIcon, OctagonAlert, PenLine, Plus, Send, Settings, Star, Trash2 } from "lucide-react";
+import { Archive, Bot, Download, Inbox, type LucideIcon, OctagonAlert, PenLine, Plus, Send, Settings, Star, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { AccountPicture } from "./account-picture";
@@ -62,6 +62,9 @@ export function Sidebar(props: {
   onAdd: () => void;
   onCompose: () => void;
   onSettings: () => void;
+  /** How many messages AI apps wrote for the user to send. */
+  waiting: number;
+  onReview: () => void;
   /** A version to update to, if there is one. */
   newer: string | null;
   updating: boolean;
@@ -109,16 +112,29 @@ export function Sidebar(props: {
           );
         })}
       </div>
-      {props.newer && (
-        <Tip text="Mochi closes and opens again" side="right">
-          <button type="button" className={cn(ITEM, "mb-1 font-medium")} disabled={props.updating} onClick={props.onUpdate}>
-            <Download /> {props.updating ? "Updating…" : `Update to ${props.newer}`}
-          </button>
-        </Tip>
-      )}
-      <Item icon={<Settings />} current={props.settings} onClick={props.onSettings}>
-        Settings
-      </Item>
+      <div className="mt-1 flex shrink-0 flex-col gap-1">
+        {props.waiting > 0 && (
+          <Item
+            icon={<Bot />}
+            current={false}
+            onClick={props.onReview}
+            badge={String(props.waiting)}
+            title="An AI app wrote this. Read it before you send it."
+          >
+            Written for you
+          </Item>
+        )}
+        {props.newer && (
+          <Tip text="Mochi closes and opens again" side="right">
+            <button type="button" className={cn(ITEM, "font-medium")} disabled={props.updating} onClick={props.onUpdate}>
+              <Download /> {props.updating ? "Updating…" : `Update to ${props.newer}`}
+            </button>
+          </Tip>
+        )}
+        <Item icon={<Settings />} current={props.settings} onClick={props.onSettings}>
+          Settings
+        </Item>
+      </div>
     </nav>
   );
 }

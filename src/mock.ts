@@ -1,6 +1,6 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
-import type { Access, Account, Body, Brand, Folder, Key, Message, Page, Problem, Theme } from "./api";
+import type { Access, Account, AiDraft, Body, Brand, Folder, Key, Message, Page, Problem, Theme } from "./api";
 
 type Mail = Message & { account?: number };
 
@@ -21,6 +21,7 @@ export type Mock = {
   updates: boolean;
   ai: Access;
   aiKeys: Key[];
+  aiDrafts: AiDraft[];
   /** The version to update to, if any. */
   newer: string | null;
   draft: string | null;
@@ -45,8 +46,8 @@ export function start(changes: Partial<Mock> = {}): Mock {
   );
   const mock: Mock = {
     accounts: [
-      { id: 1, email: "me@example.com", name: "Sam Rivera", picture: face("#f4a6b0", "#7c2d3a"), notify: true, signature: "" },
-      { id: 2, email: "work@example.com", name: "Rivera Studio", picture: face("#9cc5a1", "#1f4d2b"), notify: true, signature: "" },
+      { id: 1, email: "me@example.com", name: "Sam Rivera", picture: face("#f4a6b0", "#7c2d3a"), notify: true, ai: true, signature: "" },
+      { id: 2, email: "work@example.com", name: "Rivera Studio", picture: face("#9cc5a1", "#1f4d2b"), notify: true, ai: true, signature: "" },
     ],
     mail: {
       inbox: [
@@ -95,6 +96,7 @@ export function start(changes: Partial<Mock> = {}): Mock {
     updates: true,
     ai: "off",
     aiKeys: [],
+    aiDrafts: [],
     newer: null,
     draft: null,
     failing: {},
@@ -141,7 +143,7 @@ export function start(changes: Partial<Mock> = {}): Mock {
     },
     save_file: ({ id, part }) => mock.bodies[id]!.files.find((file) => file.part === part)!.name,
     sign_in: () => {
-      mock.accounts = [...mock.accounts, { id: 9, email: "new@example.com", name: "", picture: "", notify: true, signature: "" }];
+      mock.accounts = [...mock.accounts, { id: 9, email: "new@example.com", name: "", picture: "", notify: true, ai: true, signature: "" }];
       return 9;
     },
     remove: ({ account }) => {
@@ -176,6 +178,13 @@ export function start(changes: Partial<Mock> = {}): Mock {
     },
     set_account_notify: ({ account, notify }) => {
       mock.accounts = mock.accounts.map((one) => (one.id === account ? { ...one, notify } : one));
+    },
+    set_account_ai: ({ account, ai }) => {
+      mock.accounts = mock.accounts.map((one) => (one.id === account ? { ...one, ai } : one));
+    },
+    ai_drafts: () => mock.aiDrafts,
+    delete_ai_draft: ({ id }) => {
+      mock.aiDrafts = mock.aiDrafts.filter((draft) => draft.id !== id);
     },
     set_signature: ({ account, signature }) => {
       mock.accounts = mock.accounts.map((one) => (one.id === account ? { ...one, signature } : one));

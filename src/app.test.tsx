@@ -233,7 +233,7 @@ test("an account is signed out only after a question", async () => {
 
 test("an account shows its name and picture, and asks for them if it has none", async () => {
   const picture = "data:image/png;base64,MQ==";
-  const account = { name: "Sam", picture, notify: true, signature: "" };
+  const account = { name: "Sam", picture, notify: true, ai: true, signature: "" };
   const { mock, calls, user } = open({
     accounts: [
       { ...account, id: 1, email: "me@example.com" },
@@ -402,6 +402,48 @@ test("AI apps get the mail only when allowed, and are told how to connect", asyn
   await user.click(await choice("Off"));
   await waitFor(() => expect(mock.ai).toBe("off"));
   expect(screen.queryByRole("button", { name: "Copy command" })).toBeNull();
+});
+
+test("an account can be hidden from AI apps, once they are allowed", async () => {
+  const { mock, user } = open();
+  await user.click(await button("Settings"));
+  await button("Notify about work@example.com");
+  expect(screen.queryByRole("button", { name: "Let AI apps see work@example.com" })).toBeNull();
+  await user.click(await screen.findByRole("radio", { name: "Read" }));
+  const robot = () => button("Let AI apps see work@example.com");
+  await waitFor(async () => expect((await robot()).hasAttribute("disabled")).toBe(false));
+  expect((await robot()).getAttribute("aria-pressed")).toBe("true");
+  await user.click(await robot());
+  await waitFor(() => expect(mock.accounts.map(({ ai }) => ai)).toEqual([true, false]));
+  expect((await robot()).getAttribute("aria-pressed")).toBe("false");
+});
+
+test("what an AI app wrote waits until the user opens it, and is sent only by them", async () => {
+  const draft = { to: "mali@example.com", cc: "", subject: "Re: Trip", text: "Yes <b>please</b>", answers: "trip" };
+  const { mock, calls, user } = open({
+    aiDrafts: [
+      { ...draft, id: 1, account: 2 },
+      { ...draft, id: 2, account: 1, subject: "Second" },
+    ],
+  });
+  mock.accounts = mock.accounts.map((one) => ({ ...one, signature: `<b>Sign ${one.id}</b>` }));
+  const waiting = () => button(/^Written for you/);
+  expect((await waiting()).textContent).toBe("Written for you2");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(await waiting());
+  const dialog = await screen.findByRole("dialog", { name: "Reply" });
+  within(dialog).getByText("from work@example.com");
+  // Its tags are only text.
+  expect(asText(screen.getByLabelText("Message").innerHTML)).toMatch(/^Yes <b>please<\/b>\n/);
+  await waitFor(() => expect(mock.aiDrafts.map(({ id }) => id)).toEqual([2]));
+  // Kept as the message being written, so that closing the window does not lose it.
+  expect(mock.draft).toContain("Re: Trip");
+  // The next one waits for this one.
+  await user.click(await waiting());
+  expect(mock.aiDrafts).toHaveLength(1);
+  expect(calls("send")).toEqual([]);
+  await user.click(await button("Discard"));
+  await screen.findByRole("alertdialog", { name: "Discard this message?" });
 });
 
 test("archived and deleted messages leave the list, and can come back", async () => {

@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use crate::mail::{
     Account, AccountId, Body, Change, Draft, Error, Folder, History, Key, Message, MessageId, Page,
-    Profile,
+    Profile, Waiting, Written,
 };
 use crate::storage::Store;
 
@@ -28,6 +28,10 @@ pub trait Server: Send + Sync {
     /// The name and content of a file in a message.
     fn file(&self, email: &str, id: &MessageId, part: &str) -> Result<(String, Vec<u8>), Error>;
     fn change(&self, email: &str, ids: &[MessageId], change: Change) -> Result<(), Error>;
+    /// The names of the labels that the user made.
+    fn labels(&self, email: &str) -> Result<Vec<String>, Error>;
+    /// Puts such a label on messages, and makes it if there is none, or takes it off.
+    fn label(&self, email: &str, ids: &[MessageId], label: &str, on: bool) -> Result<(), Error>;
     fn deliver(&self, email: &str, draft: Draft) -> Result<(), Error>;
     /// Lets the user sign in, suggesting `email`, and returns the account they chose.
     fn sign_in(&self, email: Option<&str>, cancelled: &AtomicBool) -> Result<Profile, Error>;
@@ -155,6 +159,36 @@ impl Service {
 
     pub fn set_notify(&self, account: AccountId, notify: bool) -> Result<(), Error> {
         self.store.set_notify(account, notify).map_err(storage)
+    }
+
+    pub fn set_ai(&self, account: AccountId, ai: bool) -> Result<(), Error> {
+        self.store.set_ai(account, ai).map_err(storage)
+    }
+
+    pub fn ai_drafts(&self) -> Result<Vec<Waiting>, Error> {
+        self.store.ai_drafts().map_err(storage)
+    }
+
+    pub fn add_ai_draft(&self, account: AccountId, written: &Written) -> Result<(), Error> {
+        self.store.add_ai_draft(account, written).map_err(storage)
+    }
+
+    pub fn remove_ai_draft(&self, id: u32) -> Result<(), Error> {
+        self.store.remove_ai_draft(id).map_err(storage)
+    }
+
+    pub fn labels(&self, account: AccountId) -> Result<Vec<String>, Error> {
+        self.server.labels(&self.email(account)?)
+    }
+
+    pub fn label(
+        &self,
+        account: AccountId,
+        ids: &[MessageId],
+        label: &str,
+        on: bool,
+    ) -> Result<(), Error> {
+        self.server.label(&self.email(account)?, ids, label, on)
     }
 
     pub fn set_signature(&self, account: AccountId, text: &str) -> Result<(), Error> {
@@ -318,6 +352,14 @@ mod tests {
             } else {
                 Err(Error::NoMessage)
             }
+        }
+
+        fn labels(&self, _: &str) -> Result<Vec<String>, Error> {
+            unreachable!()
+        }
+
+        fn label(&self, _: &str, _: &[MessageId], _: &str, _: bool) -> Result<(), Error> {
+            unreachable!()
         }
 
         fn deliver(&self, _: &str, _: Draft) -> Result<(), Error> {

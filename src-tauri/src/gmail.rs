@@ -156,6 +156,30 @@ impl Gmail {
         Ok(token.0)
     }
 
+    /// Adds and removes labels.
+    fn modify(&self, email: &str, ids: &[MessageId], mut change: Value) -> Result<(), Error> {
+        if let [id] = ids {
+            self.call(email, &format!("messages/{id}/modify"), Some(&change))?;
+            return Ok(());
+        }
+        // Costs as much as 10 single ones, for up to 1,000 messages.
+        for ids in ids.chunks(1000) {
+            change["ids"] = json!(ids);
+            self.call(email, "messages/batchModify", Some(&change))?;
+        }
+        Ok(())
+    }
+
+    /// The id and name of each label that the user made. Gmail has others of its own.
+    fn own_labels(&self, email: &str) -> Result<Vec<(String, String)>, Error> {
+        let answer = self.call(email, "labels", None)?;
+        let labels = answer["labels"].as_array().into_iter().flatten();
+        let own = labels.filter(|label| label["type"] == "user");
+        Ok(own
+            .filter_map(|label| Some((text(&label["id"])?, text(&label["name"])?)))
+            .collect())
+    }
+
     /// Asks Gmail for `path`, or posts `body` to it.
     fn call(&self, email: &str, path: &str, body: Option<&Value>) -> Result<Value, Error> {
         let body = body.map(Value::to_string);
@@ -439,17 +463,29 @@ impl Server for Gmail {
             let labels = labels.iter().filter(move |(_, to)| *to == Some(value));
             labels.map(|(label, _)| *label).collect::<Vec<_>>()
         };
-        let mut change = json!({"addLabelIds": set_to(true), "removeLabelIds": set_to(false)});
-        if let [id] = ids {
-            self.call(email, &format!("messages/{id}/modify"), Some(&change))?;
-            return Ok(());
-        }
-        // Costs as much as 10 single ones, for up to 1,000 messages.
-        for ids in ids.chunks(1000) {
-            change["ids"] = json!(ids);
-            self.call(email, "messages/batchModify", Some(&change))?;
-        }
-        Ok(())
+        let change = json!({"addLabelIds": set_to(true), "removeLabelIds": set_to(false)});
+        self.modify(email, ids, change)
+    }
+
+    fn labels(&self, email: &str) -> Result<Vec<String>, Error> {
+        let labels = self.own_labels(email)?.into_iter();
+        Ok(labels.map(|(_, name)| name).collect())
+    }
+
+    fn label(&self, email: &str, ids: &[MessageId], label: &str, on: bool) -> Result<(), Error> {
+        let labels = self.own_labels(email)?.into_iter();
+        // Gmail has no two that differ only in this.
+        let same = |name: &str| name.to_lowercase() == label.to_lowercase();
+        let id = match labels.into_iter().find(|(_, name)| same(name)) {
+            Some((id, _)) => id,
+            None if on => {
+                let made = self.call(email, "labels", Some(&json!({"name": label})))?;
+                text(&made["id"]).ok_or_else(|| Error::Failed("Gmail made no label.".into()))?
+            }
+            None => return Err(Error::Failed(format!("There is no label “{label}”."))),
+        };
+        let place = if on { "addLabelIds" } else { "removeLabelIds" };
+        self.modify(email, ids, json!({place: [id]}))
     }
 
     fn sign_in(&self, email: Option<&str>, cancelled: &AtomicBool) -> Result<Profile, Error> {

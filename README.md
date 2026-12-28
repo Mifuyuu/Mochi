@@ -109,11 +109,18 @@ They work with a Thai keyboard too. A right-click on a message offers what sorts
 
 ### Let an AI app help
 
-Under “AI apps” in Settings, choose **Read** or **Read and sort**. It is off until you do. Then press **New key**, name it after the app, and connect the app: for Claude Code, copy the command and run it in a terminal; for others, such as Claude Desktop or Cursor, copy the settings into their list of MCP servers. The app starts Mochi's program by itself, also while Mochi is closed.
+Under “AI apps” in Settings, choose **Read** or **Read, sort and draft**. It is off until you do. Then press **New key**, name it after the app, and connect the app: for Claude Code, copy the command and run it in a terminal; for others, such as Claude Desktop or Cursor, copy the settings into their list of MCP servers. The app starts Mochi's program by itself, also while Mochi is closed.
 
 What you copy has the key in it, and an app without a key gets nothing. Keep it to yourself. Mochi shows a key only once, and lists when each was last used. Delete one to cut off its app.
 
-It can search and read the mail of all your accounts, and with **Read and sort** also mark, star, archive and move messages, up to Spam and Trash. It cannot send mail or delete it for good.
+| | Read | Read, sort and draft |
+| --- | :-: | :-: |
+| Search and read messages, files that came with them, and the names of your labels | ✓ | ✓ |
+| Mark, star, archive and move messages, up to Spam and Trash | | ✓ |
+| Put your Gmail labels on messages, and make new ones | | ✓ |
+| Write messages and replies, which wait in Mochi at “Written for you” until you send them | | ✓ |
+
+It cannot send mail or delete it for good. It sees all your accounts, except those you hide: press the robot next to an account in Settings.
 
 > [!WARNING]
 > The app gets what it reads, and so does the company behind its AI. Anyone can write to you, and a message can try to give your AI orders, such as to pass on what is in your other mail. Take care with an AI that can also use the web or other tools on its own.

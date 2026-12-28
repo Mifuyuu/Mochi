@@ -26,7 +26,9 @@ use std::time::Duration;
 
 use brand::Brand;
 use gmail::Gmail;
-use mail::{Account, AccountId, Body, Change, Draft, Error, Folder, Key, Message, MessageId, Page};
+use mail::{
+    Account, AccountId, Body, Change, Draft, Error, Folder, Key, Message, MessageId, Page, Waiting,
+};
 use serde::Serialize;
 use service::Service;
 use storage::Store;
@@ -320,6 +322,22 @@ async fn set_account_notify(
 }
 
 #[tauri::command]
+async fn set_account_ai(app: Shared<'_>, account: AccountId, ai: bool) -> Result<(), Error> {
+    blocking(app, move |_, service| service.set_ai(account, ai)).await
+}
+
+/// What AI apps wrote for the user to send, oldest first.
+#[tauri::command]
+async fn ai_drafts(app: Shared<'_>) -> Result<Vec<Waiting>, Error> {
+    blocking(app, |_, service| service.ai_drafts()).await
+}
+
+#[tauri::command]
+async fn delete_ai_draft(app: Shared<'_>, id: u32) -> Result<(), Error> {
+    blocking(app, move |_, service| service.remove_ai_draft(id)).await
+}
+
+#[tauri::command]
 async fn set_signature(
     app: Shared<'_>,
     account: AccountId,
@@ -477,6 +495,9 @@ fn main() {
             set_ai,
             make_ai_key,
             delete_ai_key,
+            set_account_ai,
+            ai_drafts,
+            delete_ai_draft,
             autostart,
             set_autostart,
             theme,

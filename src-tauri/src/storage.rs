@@ -9,7 +9,9 @@ use rusqlite::{Connection, OptionalExtension, Result, Row, TransactionBehavior, 
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-use crate::mail::{Account, AccountId, Change, Folder, Key, Message, MessageId, Profile};
+use crate::mail::{
+    Account, AccountId, Change, Folder, Key, Message, MessageId, Profile, Waiting, Written,
+};
 use crate::vault::Vault;
 
 /// Each entry brings the database one version up. Add to the end; never change one that shipped.
@@ -95,6 +97,14 @@ const MIGRATIONS: &[&str] = &[
         used INTEGER
     ) STRICT;
 ",
+    "
+    ALTER TABLE account ADD COLUMN ai INTEGER NOT NULL DEFAULT 1;
+    CREATE TABLE ai_draft (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account INTEGER NOT NULL REFERENCES account ON DELETE CASCADE,
+        sealed BLOB NOT NULL
+    ) STRICT;
+",
 ];
 
 /// The version after which `seal_accounts` runs.
@@ -143,7 +153,7 @@ impl Store {
 
     /// Without those saved with a key that is gone. The user signs in to them again.
     fn accounts_in(&self, db: &Connection) -> Result<Vec<Account>> {
-        let mut query = db.prepare("SELECT id, sealed, notify FROM account ORDER BY id")?;
+        let mut query = db.prepare("SELECT id, sealed, notify, ai FROM account ORDER BY id")?;
         let accounts = query.query_map([], |row| {
             let sealed: String = row.get(1)?;
             let content = BASE64_STANDARD.decode(sealed).ok();
@@ -159,6 +169,7 @@ impl Store {
                 signature: self.sealed(db, &signature(id))?.unwrap_or_default(),
                 email,
                 notify: row.get(2)?,
+                ai: row.get(3)?,
                 name,
                 picture,
             }))
@@ -199,6 +210,46 @@ impl Store {
             "UPDATE account SET notify = ?2 WHERE id = ?1",
             params![account, notify],
         )?;
+        Ok(())
+    }
+
+    pub fn set_ai(&self, account: AccountId, ai: bool) -> Result<()> {
+        self.db().execute(
+            "UPDATE account SET ai = ?2 WHERE id = ?1",
+            params![account, ai],
+        )?;
+        Ok(())
+    }
+
+    /// What AI apps wrote, oldest first, without what was saved with a key that is gone.
+    pub fn ai_drafts(&self) -> Result<Vec<Waiting>> {
+        let db = self.db();
+        let mut query = db.prepare("SELECT id, account, sealed FROM ai_draft ORDER BY id")?;
+        let drafts = query.query_map([], |row| {
+            let sealed: Vec<u8> = row.get(2)?;
+            let content = self.vault.unseal(&sealed);
+            let Some(written) = content.and_then(|one| serde_json::from_slice(&one).ok()) else {
+                return Ok(None);
+            };
+            Ok(Some(Waiting {
+                id: row.get(0)?,
+                account: row.get(1)?,
+                written,
+            }))
+        })?;
+        drafts.filter_map(Result::transpose).collect()
+    }
+
+    pub fn add_ai_draft(&self, account: AccountId, written: &Written) -> Result<()> {
+        let sealed = self.vault.seal(json!(written).to_string().as_bytes());
+        let query = "INSERT INTO ai_draft (account, sealed) VALUES (?1, ?2)";
+        self.db().execute(query, params![account, sealed])?;
+        Ok(())
+    }
+
+    pub fn remove_ai_draft(&self, id: u32) -> Result<()> {
+        self.db()
+            .execute("DELETE FROM ai_draft WHERE id = ?1", [id])?;
         Ok(())
     }
 
@@ -802,6 +853,33 @@ mod tests {
         let error = open(1).err().unwrap();
         assert!(error.contains("newer version"));
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn what_ai_apps_wrote_waits_encrypted_and_goes_with_its_account() {
+        let store = store();
+        let written = |text: &str| Written {
+            to: "a@x.org".into(),
+            cc: String::new(),
+            subject: "Hi".into(),
+            text: text.into(),
+            answers: None,
+        };
+        store.add_ai_draft(1, &written("First")).unwrap();
+        store.add_ai_draft(2, &written("Second")).unwrap();
+        store.add_ai_draft(1, &written("Third")).unwrap();
+        let sealed: Vec<u8> = (store.db())
+            .query_row("SELECT sealed FROM ai_draft", [], |row| row.get(0))
+            .unwrap();
+        assert!(!String::from_utf8_lossy(&sealed).contains("a@x.org"));
+        let texts = || {
+            let drafts = store.ai_drafts().unwrap().into_iter();
+            drafts.map(|one| one.written.text).collect::<Vec<_>>()
+        };
+        assert_eq!(texts(), ["First", "Second", "Third"]);
+        store.remove_ai_draft(1).unwrap();
+        store.remove_account(2).unwrap();
+        assert_eq!(texts(), ["Third"]);
     }
 
     #[test]
